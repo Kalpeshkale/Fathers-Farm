@@ -1,7 +1,9 @@
-import React from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useState } from 'react';
 import {
   Alert,
   KeyboardTypeOptions,
+  Modal,
   StyleSheet,
   Text,
   TextInput,
@@ -102,6 +104,43 @@ interface DateFieldProps {
   isMr: boolean;
 }
 
+const MONTHS_MR = [
+  'जानेवारी', 'फेब्रुवारी', 'मार्च', 'एप्रिल', 'मे', 'जून',
+  'जुलै', 'ऑगस्ट', 'सप्टेंबर', 'ऑक्टोबर', 'नोव्हेंबर', 'डिसेंबर',
+];
+const MONTHS_EN = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const WEEKDAYS_MR = ['रवि', 'सोम', 'मंगळ', 'बुध', 'गुरु', 'शुक्र', 'शनि'];
+const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function parseIsoDate(value: string, fallback: string): { y: number; m: number; d: number } {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? value.trim() : fallback;
+  const [y, m, d] = base.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    const [fy, fm, fd] = fallback.split('-').map(Number);
+    return { y: fy, m: fm - 1, d: fd };
+  }
+  return { y, m: m - 1, d };
+}
+
+function toIsoDate(y: number, m: number, d: number): string {
+  return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function displayDate(value: string, fallback: string, isMr: boolean): string {
+  const { y, m, d } = parseIsoDate(value, fallback);
+  const month = isMr ? MONTHS_MR[m] : MONTHS_EN[m];
+  return `${d} ${month} ${y}`;
+}
+
+/**
+ * Date field with a tap-to-open calendar.
+ * The stored value stays YYYY-MM-DD; the calendar is pure React Native
+ * (no native module), so it works in Expo Go and on web too.
+ */
 export function DateField({
   label,
   value,
@@ -109,14 +148,48 @@ export function DateField({
   todayIso,
   isMr,
 }: DateFieldProps) {
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const selected = parseIsoDate(value, todayIso);
+  const today = parseIsoDate(todayIso, todayIso);
+  const [viewYear, setViewYear] = useState(selected.y);
+  const [viewMonth, setViewMonth] = useState(selected.m);
+
+  const openCalendar = () => {
+    const current = parseIsoDate(value, todayIso);
+    setViewYear(current.y);
+    setViewMonth(current.m);
+    setCalendarOpen(true);
+  };
+
+  const moveMonth = (delta: number) => {
+    const dt = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(dt.getFullYear());
+    setViewMonth(dt.getMonth());
+  };
+
+  const firstWeekday = new Date(viewYear, viewMonth, 1).getDay();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const cells: (number | null)[] = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+  const monthLabel = `${isMr ? MONTHS_MR[viewMonth] : MONTHS_EN[viewMonth]} ${viewYear}`;
+  const weekdays = isMr ? WEEKDAYS_MR : WEEKDAYS_EN;
+
   return (
     <View>
       {label ? <SectionLabel>{label}</SectionLabel> : null}
-      <InputBox
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={todayIso}
-      />
+      <TouchableOpacity
+        style={styles.dateFieldBox}
+        activeOpacity={0.8}
+        onPress={openCalendar}
+        accessibilityRole="button"
+        accessibilityLabel={isMr ? 'कॅलेंडर उघडा' : 'Open calendar'}
+      >
+        <Ionicons name="calendar-outline" size={24} color={COLORS.green} />
+        <Text style={styles.dateFieldText}>{displayDate(value, todayIso, isMr)}</Text>
+        <Ionicons name="chevron-down" size={20} color={COLORS.textSecondary} />
+      </TouchableOpacity>
       <View style={styles.dateQuickRow}>
         <TouchableOpacity
           style={styles.dateQuickBtn}
@@ -133,6 +206,103 @@ export function DateField({
           <Text style={styles.dateQuickText}>{isMr ? 'आज' : 'Today'}</Text>
         </TouchableOpacity>
       </View>
+
+      <Modal
+        visible={calendarOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCalendarOpen(false)}
+      >
+        <View style={styles.calendarOverlay}>
+          <View style={styles.calendarCard}>
+            <View style={styles.calendarHeader}>
+              <TouchableOpacity
+                style={styles.calendarNavBtn}
+                activeOpacity={0.8}
+                onPress={() => moveMonth(-1)}
+                accessibilityLabel={isMr ? 'मागील महिना' : 'Previous month'}
+              >
+                <Ionicons name="chevron-back" size={26} color={COLORS.green} />
+              </TouchableOpacity>
+              <Text style={styles.calendarTitle}>{monthLabel}</Text>
+              <TouchableOpacity
+                style={styles.calendarNavBtn}
+                activeOpacity={0.8}
+                onPress={() => moveMonth(1)}
+                accessibilityLabel={isMr ? 'पुढील महिना' : 'Next month'}
+              >
+                <Ionicons name="chevron-forward" size={26} color={COLORS.green} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.calendarWeekRow}>
+              {weekdays.map((day) => (
+                <Text key={day} style={styles.calendarWeekday}>
+                  {day}
+                </Text>
+              ))}
+            </View>
+
+            <View style={styles.calendarGrid}>
+              {cells.map((day, index) => {
+                if (day === null) {
+                  return <View key={`empty-${index}`} style={styles.calendarCell} />;
+                }
+                const iso = toIsoDate(viewYear, viewMonth, day);
+                const isSelected =
+                  selected.y === viewYear && selected.m === viewMonth && selected.d === day;
+                const isToday =
+                  today.y === viewYear && today.m === viewMonth && today.d === day;
+                return (
+                  <TouchableOpacity
+                    key={iso}
+                    style={[
+                      styles.calendarCell,
+                      styles.calendarDay,
+                      isToday && styles.calendarDayToday,
+                      isSelected && styles.calendarDaySelected,
+                    ]}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      onChangeText(iso);
+                      setCalendarOpen(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.calendarDayText,
+                        isSelected && styles.calendarDayTextSelected,
+                      ]}
+                    >
+                      {day}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.calendarFooter}>
+              <TouchableOpacity
+                style={styles.calendarFooterBtn}
+                activeOpacity={0.8}
+                onPress={() => setCalendarOpen(false)}
+              >
+                <Text style={styles.calendarCancelText}>{isMr ? 'रद्द' : 'Cancel'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.calendarFooterBtn, styles.calendarTodayBtn]}
+                activeOpacity={0.85}
+                onPress={() => {
+                  onChangeText(todayIso);
+                  setCalendarOpen(false);
+                }}
+              >
+                <Text style={styles.calendarTodayText}>{isMr ? 'आज' : 'Today'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -555,5 +725,127 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.green,
+  },
+  dateFieldBox: {
+    minHeight: 56,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.input,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+  },
+  dateFieldText: {
+    flex: 1,
+    fontSize: 19,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  calendarOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+  },
+  calendarCard: {
+    ...CARD_SHADOW,
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    padding: 16,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  calendarNavBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.input,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  calendarWeekRow: {
+    flexDirection: 'row',
+  },
+  calendarWeekday: {
+    width: '14.2857%',
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    paddingVertical: 6,
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarCell: {
+    width: '14.2857%',
+    aspectRatio: 1,
+  },
+  calendarDay: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADII.pill,
+  },
+  calendarDayToday: {
+    borderWidth: 1.5,
+    borderColor: COLORS.green,
+  },
+  calendarDaySelected: {
+    backgroundColor: COLORS.green,
+  },
+  calendarDayText: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  calendarDayTextSelected: {
+    color: COLORS.white,
+    fontWeight: '700',
+  },
+  calendarFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  calendarFooterBtn: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: RADII.input,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarCancelText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  calendarTodayBtn: {
+    backgroundColor: COLORS.green,
+    borderColor: COLORS.green,
+  },
+  calendarTodayText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.white,
   },
 });
