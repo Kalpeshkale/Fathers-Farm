@@ -116,14 +116,20 @@ export default function LoginScreen() {
       if (error) {
         // Supabase validates the internal synthetic email only when it is
         // about to send a confirmation mail, i.e. "Confirm email" is ON.
+        const lowerMessage = error.message.toLowerCase();
+        const emailProviderOff = lowerMessage.includes('signups are disabled');
         const confirmEmailOn =
-          error.message.toLowerCase().includes('is invalid') ||
+          lowerMessage.includes('is invalid') ||
           (error as { code?: string }).code === 'email_address_invalid';
         showError(
           'नोंदणी अयशस्वी',
           'Sign Up Failed',
-          confirmEmailOn
+          emailProviderOff
             ? isMr
+              ? 'Supabase मध्ये Email provider चालू ठेवा, फक्त "Confirm email" बंद करा (Authentication → Providers → Email).'
+              : 'Keep the Email provider ON in Supabase, turn OFF only "Confirm email" (Authentication → Providers → Email).'
+            : confirmEmailOn
+              ? isMr
               ? 'Supabase मध्ये "Confirm email" बंद करा (Authentication → Providers → Email), मग पुन्हा प्रयत्न करा.'
               : 'Turn OFF "Confirm email" in Supabase (Authentication → Providers → Email), then try again.'
             : error.message
