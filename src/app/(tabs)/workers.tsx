@@ -20,15 +20,18 @@ import {
   showValidation,
 } from '../../components/FormControls';
 import { ScreenShell } from '../../components/ScreenShell';
+import { AREA_CROPS, currentSeason, seasonLabel, seasonYear } from '../../constants/operations';
 import { COLORS, RADII } from '../../constants/theme';
 import { getTodayIso, useFarm } from '../../context/FarmContext';
 import { Worker, WorkerCategory } from '../../types/farm';
 
-type WageMode = 'daily' | 'man' | 'kg';
+type WageMode = 'daily' | 'kg' | 'days';
 
 export default function WorkersScreen() {
   const {
     lang,
+    farms,
+    cropCycles,
     workers,
     advances,
     cottonEntries,
@@ -38,10 +41,32 @@ export default function WorkersScreen() {
     deleteWorker,
     addAdvance,
     deleteAdvance,
+    addWageEntry,
   } = useFarm();
   const isMr = lang === 'mr';
 
-  const [wageMode, setWageMode] = useState<WageMode>('man');
+  const [wageMode, setWageMode] = useState<WageMode>('daily');
+  // Farmer flow: 1) farm  2) crop on that farm  3) work category
+  const [selectedFarmId, setSelectedFarmId] = useState('');
+  const [selectedCycleId, setSelectedCycleId] = useState('');
+  const selectedFarm = farms.find((f) => f.id === selectedFarmId) ?? farms[0];
+  const farmCycles = cropCycles.filter(
+    (c) => c.farm_id === selectedFarm?.id && c.status === 'active'
+  );
+  const seasonCycles = farmCycles.filter(
+    (c) => c.season === currentSeason() && c.year === seasonYear(currentSeason())
+  );
+  const visibleCycles = seasonCycles.length > 0 ? seasonCycles : farmCycles;
+  const selectedCycle =
+    visibleCycles.find((c) => c.id === selectedCycleId) ?? visibleCycles[0];
+  const cropLabel = (name: string) =>
+    isMr ? name : (AREA_CROPS.find((c) => c.mr === name)?.en ?? name);
+  // Work entry form (for the selected farm + crop + category)
+  const [workWorkerId, setWorkWorkerId] = useState('');
+  const [workQty, setWorkQty] = useState('');
+  const [workRate, setWorkRate] = useState('');
+  const [workPaid, setWorkPaid] = useState('');
+  const [workDate, setWorkDate] = useState(() => getTodayIso());
   const [showAddModal, setShowAddModal] = useState(false);
   const [showAdvanceModal, setShowAdvanceModal] = useState(false);
 
@@ -136,7 +161,7 @@ export default function WorkersScreen() {
       entry_date: resolvedAdvDate,
       entry_type: 'advance',
       amount: amt,
-      notes: 'उचल नोंद',
+      notes: selectedFarm && selectedCycle ? `उचल नोंद • ${selectedFarm.name} • ${selectedCycle.crop_name}` : 'उचल नोंद',
     });
     setAdvAmount('');
     setAdvDate(getTodayIso());
@@ -144,6 +169,66 @@ export default function WorkersScreen() {
     Alert.alert(
       isMr ? 'उचल नोंदवली' : 'Advance Recorded',
       `₹ ${amt.toLocaleString('en-IN')}`
+    );
+  };
+
+  const categoryLabel =
+    wageMode === 'daily'
+      ? isMr ? 'रोजंदारी' : 'Daily'
+      : wageMode === 'kg'
+        ? isMr ? 'किलोवर' : 'Per Kg'
+        : isMr ? 'दिवसांवर' : 'Per Days';
+  const workQtyNum = parseFloat(workQty) || (wageMode === 'daily' ? 1 : 0);
+  const workRateNum = parseFloat(workRate) || 0;
+  const workTotal = Math.round(workQtyNum * workRateNum);
+
+  const handleSaveWork = async () => {
+    if (!selectedFarm || !selectedCycle) {
+      showValidation(
+        isMr,
+        'आधी शेत आणि पीक निवडा. पीक नसेल तर पीक हंगाम मध्ये पीक जोडा.',
+        'Select farm and crop first. Add the crop in Crop Cycle if missing.'
+      );
+      return;
+    }
+    const workerId = workWorkerId || workers[0]?.id;
+    if (!workerId) {
+      showValidation(isMr, 'आधी मजूर जोडा.', 'Add a worker first.');
+      return;
+    }
+    if (workQtyNum <= 0 || workRateNum <= 0) {
+      showValidation(
+        isMr,
+        wageMode === 'kg' ? 'किलो आणि दर टाका.' : 'दिवस आणि दर टाका.',
+        wageMode === 'kg' ? 'Enter kg and rate.' : 'Enter days and rate.'
+      );
+      return;
+    }
+    const paid = parseFloat(workPaid) || 0;
+    if (paid > workTotal) {
+      showValidation(isMr, 'दिलेले पैसे एकूणपेक्षा जास्त आहेत.', 'Paid is more than total.');
+      return;
+    }
+    const resolvedDate = resolveIsoDate(workDate, getTodayIso(), isMr);
+    if (!resolvedDate) return;
+    const unit =
+      wageMode === 'kg' ? (isMr ? 'किलो' : 'kg') : isMr ? 'दिवस' : 'days';
+    await addWageEntry({
+      work_date: resolvedDate,
+      worker_id: workerId,
+      plot_id: selectedFarm.id,
+      operation_code: wageMode,
+      operation_label: `${selectedCycle.crop_name} • ${categoryLabel} • ${workQtyNum} ${unit}`,
+      daily_rate: workRateNum,
+      wage_amount: workTotal,
+      paid_today: paid,
+      notes: `${selectedFarm.name} • ${selectedCycle.crop_name}`,
+    });
+    setWorkQty('');
+    setWorkPaid('');
+    Alert.alert(
+      isMr ? 'काम नोंदवले' : 'Work Recorded',
+      `${selectedCycle.crop_name} • ${categoryLabel} • ₹ ${workTotal.toLocaleString('en-IN')}`
     );
   };
 
@@ -176,18 +261,173 @@ export default function WorkersScreen() {
         setShowAdvanceModal(true);
       }}
     >
-      <SectionLabel>{isMr ? 'मजुरी पद्धत' : 'Wage Method'}</SectionLabel>
-      <PillGroup
-        options={[
-          { value: 'daily', label: isMr ? 'रोजंदारी' : 'Daily' },
-          { value: 'man', label: isMr ? 'मण (20 kg)' : 'Man (20 kg)' },
-          { value: 'kg', label: isMr ? 'किलो' : 'Kg' },
-        ]}
-        selected={wageMode}
-        onSelect={setWageMode}
-      />
+      {/* १. शेत निवडा */}
+      <SectionLabel>{isMr ? '१. शेत निवडा' : '1. Select Farm'}</SectionLabel>
+      {farms.length === 0 ? (
+        <Text style={styles.emptyText}>
+          {isMr ? 'आधी शेत जोडा.' : 'Add a farm first.'}
+        </Text>
+      ) : (
+        <PillGroup
+          options={farms.map((f) => ({
+            value: f.id,
+            label: `${f.name} (${f.area_acres} ${isMr ? 'एकर' : 'ac'})`,
+          }))}
+          selected={selectedFarm?.id ?? ''}
+          onSelect={(id) => {
+            setSelectedFarmId(id);
+            setSelectedCycleId('');
+          }}
+        />
+      )}
 
-      <View style={{ height: 14 }} />
+      {/* २. त्या शेतातील पीक */}
+      {selectedFarm ? (
+        <>
+          <SectionLabel>
+            {isMr
+              ? `२. पीक निवडा (${seasonLabel(currentSeason(), true)})`
+              : `2. Select Crop (${seasonLabel(currentSeason(), false)})`}
+          </SectionLabel>
+          {visibleCycles.length === 0 ? (
+            <>
+              <Text style={styles.emptyText}>
+                {isMr
+                  ? 'या शेतात पीक जोडलेले नाही. आधी पीक हंगाम मध्ये पीक जोडा.'
+                  : 'No crop on this farm yet. Add it in Crop Cycle first.'}
+              </Text>
+              <DashedAddButton
+                label={isMr ? '+ पीक जोडा' : '+ Add Crop'}
+                onPress={() => router.push('/crops')}
+              />
+            </>
+          ) : (
+            <PillGroup
+              options={visibleCycles.map((c) => ({
+                value: c.id,
+                label: `${cropLabel(c.crop_name)}${c.area_acres ? ` (${c.area_acres} ${isMr ? 'एकर' : 'ac'})` : ''}`,
+              }))}
+              selected={selectedCycle?.id ?? ''}
+              onSelect={setSelectedCycleId}
+            />
+          )}
+        </>
+      ) : null}
+
+      {/* ३. कामाचा प्रकार */}
+      {selectedCycle ? (
+        <>
+          <SectionLabel>{isMr ? '३. कामाचा प्रकार' : '3. Work Category'}</SectionLabel>
+          <PillGroup
+            options={[
+              { value: 'daily', label: isMr ? 'रोजंदारी' : 'Daily' },
+              { value: 'kg', label: isMr ? 'किलोवर' : 'Kg' },
+              { value: 'days', label: isMr ? 'दिवसांवर' : 'Days' },
+            ]}
+            selected={wageMode}
+            onSelect={(mode) => {
+              setWageMode(mode);
+              setWorkQty(mode === 'daily' ? '1' : '');
+            }}
+          />
+          <Text style={styles.hintText}>
+            {wageMode === 'daily'
+              ? isMr
+                ? 'एका दिवसाचे काम — निंदणी, फवारणी, पाणी देणे.'
+                : 'One day work — weeding, spraying, watering.'
+              : wageMode === 'kg'
+                ? isMr
+                  ? 'किलोवर काम — कापूस वेचणी, तोडणी.'
+                  : 'Per-kg work — cotton picking, harvesting.'
+                : isMr
+                  ? 'ठराविक दिवसांचे काम — उदा. ५ दिवस कंत्राटी.'
+                  : 'Fixed days work — e.g. 5 days contract.'}
+          </Text>
+
+          {/* काम नोंद */}
+          <SectionLabel>{isMr ? 'मजूर निवडा' : 'Select Worker'}</SectionLabel>
+          {workers.length === 0 ? (
+            <Text style={styles.emptyText}>
+              {isMr ? 'अद्याप मजूर जोडलेला नाही.' : 'No worker added yet.'}
+            </Text>
+          ) : (
+            <PillGroup
+              options={workers.map((w) => ({ value: w.id, label: w.name }))}
+              selected={workWorkerId || (workers[0]?.id ?? '')}
+              onSelect={(id) => {
+                setWorkWorkerId(id);
+                const worker = workers.find((w) => w.id === id);
+                if (worker && wageMode !== 'kg' && !workRate) {
+                  setWorkRate(String(worker.default_daily_rate || ''));
+                }
+              }}
+            />
+          )}
+          <View style={styles.rowGap}>
+            <View style={{ flex: 1 }}>
+              <SectionLabel>
+                {wageMode === 'kg'
+                  ? isMr ? 'किलो' : 'Kg'
+                  : isMr ? 'दिवस' : 'Days'}
+              </SectionLabel>
+              <InputBox
+                value={workQty}
+                onChangeText={setWorkQty}
+                placeholder={wageMode === 'daily' ? '1' : '0'}
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <SectionLabel>
+                {wageMode === 'kg'
+                  ? isMr ? 'दर (₹/किलो)' : 'Rate (₹/kg)'
+                  : isMr ? 'दर (₹/दिवस)' : 'Rate (₹/day)'}
+              </SectionLabel>
+              <InputBox
+                value={workRate}
+                onChangeText={setWorkRate}
+                placeholder="0"
+                prefix="₹ "
+                keyboardType="numeric"
+              />
+            </View>
+          </View>
+          <View style={styles.rowGap}>
+            <View style={{ flex: 1 }}>
+              <SectionLabel>{isMr ? 'आज दिले' : 'Paid Today'}</SectionLabel>
+              <InputBox
+                value={workPaid}
+                onChangeText={setWorkPaid}
+                placeholder="0"
+                prefix="₹ "
+                keyboardType="numeric"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <DateField
+                label={isMr ? 'तारीख' : 'Date'}
+                value={workDate}
+                onChangeText={setWorkDate}
+                todayIso={getTodayIso()}
+                isMr={isMr}
+              />
+            </View>
+          </View>
+          <Text style={styles.totalText}>
+            {isMr ? 'एकूण मजुरी' : 'Total Wage'}: ₹ {workTotal.toLocaleString('en-IN')}
+            {workPaid
+              ? `  •  ${isMr ? 'बाकी' : 'Balance'} ₹ ${Math.max(0, workTotal - (parseFloat(workPaid) || 0)).toLocaleString('en-IN')}`
+              : ''}
+          </Text>
+          <TouchableOpacity style={styles.saveWorkBtn} onPress={handleSaveWork}>
+            <Text style={styles.saveWorkText}>
+              {isMr ? 'काम सेव्ह करा' : 'Save Work'}
+            </Text>
+          </TouchableOpacity>
+        </>
+      ) : null}
+
+      <SectionLabel>{isMr ? 'मजूर यादी व शिल्लक' : 'Workers & Balance'}</SectionLabel>
 
       {workers.map((w) => {
         const { adv, due } = getWorkerStats(w.id);
@@ -399,6 +639,35 @@ const styles = StyleSheet.create({
     fontSize: 21,
     fontWeight: '700',
     color: COLORS.red,
+  },
+  rowGap: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  hintText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginTop: 6,
+  },
+  totalText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginTop: 12,
+  },
+  saveWorkBtn: {
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: COLORS.green,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 10,
+    marginBottom: 6,
+  },
+  saveWorkText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.white,
   },
   emptyText: {
     fontSize: 15,
