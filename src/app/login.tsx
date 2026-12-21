@@ -5,6 +5,13 @@ import { InputBox, SectionLabel } from '../components/FormControls';
 import { ScreenShell } from '../components/ScreenShell';
 import { COLORS, RADII } from '../constants/theme';
 import { useFarm } from '../context/FarmContext';
+import {
+  isValidMobile,
+  isValidPin,
+  mobileToAuthEmail,
+  normalizeMobile,
+  pinToAuthPassword,
+} from '../lib/phoneAuth';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 type AuthMode = 'signin' | 'signup';
@@ -16,8 +23,9 @@ export default function LoginScreen() {
   const [mode, setMode] = useState<AuthMode>('signin');
   const [fullName, setFullName] = useState('');
   const [village, setVillage] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [pin, setPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
   const [loading, setLoading] = useState(false);
 
   const showError = (titleMr: string, titleEn: string, message: string) => {
@@ -36,25 +44,33 @@ export default function LoginScreen() {
       return;
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    const cleanMobile = normalizeMobile(mobile);
+    if (!isValidMobile(cleanMobile)) {
       showError(
         'माहिती अपूर्ण',
         'Missing info',
-        isMr ? 'योग्य ईमेल टाका.' : 'Please enter a valid email.'
+        isMr ? 'योग्य १० अंकी मोबाईल नंबर टाका.' : 'Please enter a valid 10-digit mobile number.'
       );
       return;
     }
-    if (password.length < 6) {
+    if (!isValidPin(pin)) {
       showError(
         'माहिती अपूर्ण',
         'Missing info',
-        isMr
-          ? 'पासवर्ड किमान ६ अक्षरांचा हवा.'
-          : 'Password must be at least 6 characters.'
+        isMr ? 'PIN ६ अंकी हवा.' : 'PIN must be 6 digits.'
       );
       return;
     }
+    if (mode === 'signup' && pin !== confirmPin) {
+      showError(
+        'माहिती अपूर्ण',
+        'Missing info',
+        isMr ? 'दोन्ही PIN सारखे नाहीत.' : 'Both PINs do not match.'
+      );
+      return;
+    }
+    const authEmail = mobileToAuthEmail(cleanMobile);
+    const authPassword = pinToAuthPassword(cleanMobile, pin);
     if (mode === 'signup' && !fullName.trim()) {
       showError(
         'माहिती अपूर्ण',
@@ -68,11 +84,17 @@ export default function LoginScreen() {
     try {
       if (mode === 'signin') {
         const { error } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password,
+          email: authEmail,
+          password: authPassword,
         });
         if (error) {
-          showError('लॉगिन अयशस्वी', 'Sign In Failed', error.message);
+          showError(
+            'लॉगिन अयशस्वी',
+            'Sign In Failed',
+            isMr
+              ? 'मोबाईल नंबर किंवा PIN चुकीचा आहे. नवीन असाल तर "नवीन शेतकरी" मधून खाते तयार करा.'
+              : 'Mobile number or PIN is wrong. If you are new, create an account from "New Farmer".'
+          );
         } else {
           router.replace('/(tabs)');
         }
@@ -80,12 +102,13 @@ export default function LoginScreen() {
       }
 
       const { data, error } = await supabase.auth.signUp({
-        email: cleanEmail,
-        password,
+        email: authEmail,
+        password: authPassword,
         options: {
           data: {
             full_name: fullName.trim(),
             village: village.trim(),
+            phone: cleanMobile,
             preferred_lang: lang,
           },
         },
@@ -102,8 +125,8 @@ export default function LoginScreen() {
           'खाते आधीच आहे',
           'Account already exists',
           isMr
-            ? 'हा ईमेल आधीच नोंदणीकृत आहे. कृपया लॉगिन करा.'
-            : 'This email is already registered. Please sign in.'
+            ? 'हा मोबाईल नंबर आधीच नोंदणीकृत आहे. कृपया लॉगिन करा.'
+            : 'This mobile number is already registered. Please sign in.'
         );
         setMode('signin');
         return;
@@ -117,6 +140,7 @@ export default function LoginScreen() {
             id: data.user.id,
             full_name: fullName.trim(),
             village: village.trim(),
+            phone: cleanMobile,
             preferred_lang: lang,
           },
           { onConflict: 'id', ignoreDuplicates: true }
@@ -129,8 +153,8 @@ export default function LoginScreen() {
         Alert.alert(
           isMr ? 'खाते तयार झाले' : 'Account Created',
           isMr
-            ? 'ईमेलवर आलेली लिंक उघडून खाते निश्चित करा, मग लॉगिन करा.'
-            : 'Open the link sent to your email to confirm your account, then sign in.'
+            ? 'खाते तयार झाले, पण लॉगिन झाले नाही. Supabase मध्ये "Confirm email" बंद करून पुन्हा प्रयत्न करा.'
+            : 'Account created but login did not start. Turn OFF "Confirm email" in Supabase and try again.'
         );
         setMode('signin');
       }
@@ -198,25 +222,38 @@ export default function LoginScreen() {
           </>
         ) : null}
 
-        <SectionLabel>{isMr ? 'ईमेल' : 'Email'}</SectionLabel>
+        <SectionLabel>{isMr ? 'मोबाईल नंबर' : 'Mobile Number'}</SectionLabel>
         <InputBox
-          value={email}
-          onChangeText={setEmail}
-          placeholder="farmer@example.com"
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoCorrect={false}
+          value={mobile}
+          onChangeText={(v) => setMobile(v.replace(/\D/g, '').slice(0, 10))}
+          placeholder="9876543210"
+          keyboardType="phone-pad"
+          maxLength={10}
         />
 
-        <SectionLabel>{isMr ? 'पासवर्ड' : 'Password'}</SectionLabel>
+        <SectionLabel>{isMr ? '६ अंकी PIN' : '6-digit PIN'}</SectionLabel>
         <InputBox
-          value={password}
-          onChangeText={setPassword}
-          placeholder="••••••••"
+          value={pin}
+          onChangeText={(v) => setPin(v.replace(/\D/g, '').slice(0, 6))}
+          placeholder="••••••"
+          keyboardType="number-pad"
           secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
+          maxLength={6}
         />
+
+        {isSignup ? (
+          <>
+            <SectionLabel>{isMr ? 'PIN पुन्हा टाका' : 'Enter PIN Again'}</SectionLabel>
+            <InputBox
+              value={confirmPin}
+              onChangeText={(v) => setConfirmPin(v.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••••"
+              keyboardType="number-pad"
+              secureTextEntry
+              maxLength={6}
+            />
+          </>
+        ) : null}
 
         <TouchableOpacity
           style={styles.primaryBtn}

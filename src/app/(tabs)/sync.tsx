@@ -14,12 +14,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../../components/AppHeader';
 import { useFarm } from '../../context/FarmContext';
 import { t } from '../../i18n/translations';
+import {
+  isValidMobile,
+  isValidPin,
+  mobileToAuthEmail,
+  normalizeMobile,
+  pinToAuthPassword,
+  sessionMobileLabel,
+} from '../../lib/phoneAuth';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 
 export default function SyncScreen() {
   const { lang, syncQueue, lastSyncAt, syncErrors, session, syncNow } = useFarm();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [pin, setPin] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncMessage, setLastSyncMessage] = useState<string | null>(null);
@@ -54,31 +62,35 @@ export default function SyncScreen() {
 
   const handleAuth = async (mode: 'signin' | 'signup') => {
     if (!supabase) return;
-    if (!email.trim() || !password) {
-      Alert.alert('Error', 'Please enter both email and password.');
+    const cleanMobile = normalizeMobile(mobile);
+    if (!isValidMobile(cleanMobile) || !isValidPin(pin)) {
+      Alert.alert('Error', 'Please enter a valid 10-digit mobile number and 6-digit PIN.');
       return;
     }
+    const authEmail = mobileToAuthEmail(cleanMobile);
+    const authPassword = pinToAuthPassword(cleanMobile, pin);
     setAuthLoading(true);
     try {
       if (mode === 'signin') {
         const { error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
+          email: authEmail,
+          password: authPassword,
         });
         if (error) {
           Alert.alert('Sign In Failed', error.message);
         }
       } else {
         const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
+          email: authEmail,
+          password: authPassword,
+          options: { data: { phone: cleanMobile } },
         });
         if (error) {
           Alert.alert('Registration Failed', error.message);
         } else if (data.user && !data.session) {
           Alert.alert(
             'Account Created!',
-            'Please check your email inbox to verify your account.'
+            'Turn OFF "Confirm email" in Supabase, then sign in with mobile number and PIN.'
           );
         }
       }
@@ -153,22 +165,24 @@ export default function SyncScreen() {
         {isSupabaseConfigured && !session && (
           <View style={styles.authCard}>
             <Text style={styles.authTitle}>Supabase Cloud Sign In</Text>
-            <Text style={styles.label}>{t(lang, 'emailLabel')}</Text>
+            <Text style={styles.label}>{isMr ? 'मोबाईल नंबर' : 'Mobile Number'}</Text>
             <TextInput
               style={styles.input}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-              placeholder="farmer@example.com"
+              keyboardType="phone-pad"
+              maxLength={10}
+              value={mobile}
+              onChangeText={(v) => setMobile(v.replace(/\D/g, '').slice(0, 10))}
+              placeholder="9876543210"
             />
-            <Text style={styles.label}>{t(lang, 'passwordLabel')}</Text>
+            <Text style={styles.label}>{isMr ? '६ अंकी PIN' : '6-digit PIN'}</Text>
             <TextInput
               style={styles.input}
               secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-              placeholder="••••••••"
+              keyboardType="number-pad"
+              maxLength={6}
+              value={pin}
+              onChangeText={(v) => setPin(v.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••••"
             />
             <View style={styles.btnRow}>
               <TouchableOpacity
@@ -191,7 +205,7 @@ export default function SyncScreen() {
 
         {session && (
           <View style={styles.authCard}>
-            <Text style={styles.loggedText}>Account: {session.user.email}</Text>
+            <Text style={styles.loggedText}>Account: {sessionMobileLabel(session)}</Text>
             <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
               <Text style={styles.signOutText}>{t(lang, 'signOut')}</Text>
             </TouchableOpacity>

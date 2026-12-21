@@ -67,6 +67,7 @@ interface InputBoxProps {
   secureTextEntry?: boolean;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   autoCorrect?: boolean;
+  maxLength?: number;
 }
 
 export function resolveIsoDate(
@@ -319,6 +320,7 @@ export function InputBox({
   secureTextEntry = false,
   autoCapitalize,
   autoCorrect,
+  maxLength,
 }: InputBoxProps) {
   return (
     <View style={styles.inputBox}>
@@ -333,6 +335,7 @@ export function InputBox({
         secureTextEntry={secureTextEntry}
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
+        maxLength={maxLength}
       />
       {suffix ? <Text style={styles.inputSuffix}>{suffix}</Text> : null}
     </View>

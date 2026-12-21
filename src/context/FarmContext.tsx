@@ -490,6 +490,7 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
             id: uid,
             full_name: typeof meta.full_name === 'string' ? meta.full_name : '',
             village: typeof meta.village === 'string' ? meta.village : '',
+            phone: typeof meta.phone === 'string' ? meta.phone : '',
             preferred_lang: meta.preferred_lang === 'en' ? 'en' : 'mr',
           },
           { onConflict: 'id', ignoreDuplicates: true }

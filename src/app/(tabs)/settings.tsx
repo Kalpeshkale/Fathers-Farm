@@ -4,6 +4,7 @@ import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ScreenShell } from '../../components/ScreenShell';
 import { COLORS, RADII } from '../../constants/theme';
 import { useFarm } from '../../context/FarmContext';
+import { sessionMobileLabel } from '../../lib/phoneAuth';
 import { supabase } from '../../lib/supabase';
 
 export default function SettingsScreen() {
@@ -38,7 +39,7 @@ export default function SettingsScreen() {
     {
       id: 'account',
       title: isMr ? 'खाते (लॉगिन / लॉगआउट)' : 'Account (Sign Out)',
-      value: session?.user?.email ?? (isMr ? 'साइन इन करा' : 'Sign In'),
+      value: sessionMobileLabel(session) ?? (isMr ? 'साइन इन करा' : 'Sign In'),
       onPress: () => {
         if (!session) {
           router.push('/login');
@@ -46,7 +47,7 @@ export default function SettingsScreen() {
         }
         Alert.alert(
           isMr ? 'लॉगआउट करायचे?' : 'Sign Out?',
-          session.user.email ?? '',
+          sessionMobileLabel(session) ?? '',
           [
             { text: isMr ? 'रद्द' : 'Cancel', style: 'cancel' },
             {
