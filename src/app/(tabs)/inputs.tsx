@@ -4,6 +4,7 @@ import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   confirmDelete,
   CropCyclePicker,
+  defaultCycleId,
   DateField,
   InputBox,
   PillGroup,
@@ -74,7 +75,7 @@ export default function InputsScreen() {
     setItem(ITEMS_BY_CATEGORY[cat][0].value);
   };
 
-  const selectedCycleId = cycleId || cropCycles[0]?.id || '';
+  const selectedCycleId = cycleId || defaultCycleId(cropCycles, farms);
 
   const resetForm = () => {
     setEditingId(null);

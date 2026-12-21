@@ -4,6 +4,7 @@ import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   confirmDelete,
   CropCyclePicker,
+  defaultCycleId,
   DateField,
   InputBox,
   PillGroup,
@@ -40,7 +41,7 @@ export default function SellScreen() {
   const [cycleId, setCycleId] = useState('');
   const [dateText, setDateText] = useState(() => getTodayIso());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const selectedCycleId = cycleId || cropCycles[0]?.id || '';
+  const selectedCycleId = cycleId || defaultCycleId(cropCycles, farms);
 
   const qtl = parseFloat(quintalText) || 0;
   const rate = parseFloat(rateText.replace(/[^0-9.]/g, '')) || 0;

@@ -14,7 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { seasonLabel } from '../constants/operations';
+import { AREA_CROPS, currentSeason, seasonLabel, seasonYear } from '../constants/operations';
 import { CARD_SHADOW, COLORS, RADII } from '../constants/theme';
 import { CropCycle, FarmPlot } from '../types/farm';
 
@@ -562,6 +562,16 @@ export function cropCycleLabel(
   return farm ? `${base} • ${farm.name}` : base;
 }
 
+/** Default entry cycle: first farm's current-season active crop. */
+export function defaultCycleId(cropCycles: CropCycle[], farms: FarmPlot[]): string {
+  const farmId = farms[0]?.id;
+  const cycles = cropCycles.filter((c) => c.farm_id === farmId && c.status === 'active');
+  const current = cycles.filter(
+    (c) => c.season === currentSeason() && c.year === seasonYear(currentSeason())
+  );
+  return (current.length > 0 ? current : cycles)[0]?.id ?? '';
+}
+
 interface CropCyclePickerProps {
   isMr: boolean;
   cropCycles: CropCycle[];
@@ -585,15 +595,63 @@ export function CropCyclePicker({
   onSelect,
   onCreateCycle,
 }: CropCyclePickerProps) {
+  // Farmer flow: 1) farm  2) crop growing on that farm.
+  // Never dump every farm/season cycle in one long pill list.
+  const selectedCycle = cropCycles.find((c) => c.id === selectedId);
+  const [farmId, setFarmId] = useState('');
+  const activeFarmId =
+    farmId || selectedCycle?.farm_id || farms[0]?.id || '';
+  const farmCycles = cropCycles.filter(
+    (c) => c.farm_id === activeFarmId && c.status === 'active'
+  );
+  const seasonCycles = farmCycles.filter(
+    (c) => c.season === currentSeason() && c.year === seasonYear(currentSeason())
+  );
+  const visibleCycles = seasonCycles.length > 0 ? seasonCycles : farmCycles;
+  const cropLabel = (name: string) =>
+    isMr ? name : (AREA_CROPS.find((c) => c.mr === name)?.en ?? name);
+
   return (
     <>
-      <SectionLabel>{isMr ? 'पीक हंगाम निवडा' : 'Select Crop Cycle'}</SectionLabel>
-      {cropCycles.length === 0 ? (
+      <SectionLabel>{isMr ? '१. शेत निवडा' : '1. Select Farm'}</SectionLabel>
+      {farms.length === 0 ? (
+        <Text style={styles.noCycleText}>
+          {isMr ? 'आधी शेत जोडा.' : 'Add a farm first.'}
+        </Text>
+      ) : (
+        <PillGroup
+          options={farms.map((f) => ({
+            value: f.id,
+            label: `${f.name} (${f.area_acres} ${isMr ? 'एकर' : 'ac'})`,
+          }))}
+          selected={activeFarmId}
+          onSelect={(id) => {
+            setFarmId(id);
+            const cycles = cropCycles.filter(
+              (c) => c.farm_id === id && c.status === 'active'
+            );
+            const current = cycles.filter(
+              (c) =>
+                c.season === currentSeason() &&
+                c.year === seasonYear(currentSeason())
+            );
+            const first = (current.length > 0 ? current : cycles)[0];
+            onSelect(first?.id ?? '');
+          }}
+        />
+      )}
+
+      <SectionLabel>
+        {isMr
+          ? `२. पीक निवडा (${seasonLabel(currentSeason(), true)})`
+          : `2. Select Crop (${seasonLabel(currentSeason(), false)})`}
+      </SectionLabel>
+      {visibleCycles.length === 0 ? (
         <View style={styles.noCycleBox}>
           <Text style={styles.noCycleText}>
             {isMr
-              ? 'अद्याप पीक हंगाम तयार केलेला नाही. आधी पीक हंगाम तयार करा, मग ही नोंद सेव्ह होईल.'
-              : 'No crop cycle created yet. Create a crop cycle first, then this entry can be saved.'}
+              ? 'या शेतात पीक जोडलेले नाही. आधी पीक हंगाम मध्ये पीक जोडा, मग ही नोंद सेव्ह होईल.'
+              : 'No crop on this farm yet. Add the crop in Crop Cycle first, then this entry can be saved.'}
           </Text>
           {onCreateCycle ? (
             <TouchableOpacity
@@ -602,16 +660,16 @@ export function CropCyclePicker({
               onPress={onCreateCycle}
             >
               <Text style={styles.createCycleBtnText}>
-                {isMr ? '+ पीक हंगाम तयार करा' : '+ Create Crop Cycle'}
+                {isMr ? '+ पीक जोडा' : '+ Add Crop'}
               </Text>
             </TouchableOpacity>
           ) : null}
         </View>
       ) : (
         <PillGroup
-          options={cropCycles.map((c) => ({
+          options={visibleCycles.map((c) => ({
             value: c.id,
-            label: cropCycleLabel(c, farms, isMr),
+            label: `${cropLabel(c.crop_name)}${c.area_acres ? ` (${c.area_acres} ${isMr ? 'एकर' : 'ac'})` : ''}`,
           }))}
           selected={selectedId}
           onSelect={onSelect}

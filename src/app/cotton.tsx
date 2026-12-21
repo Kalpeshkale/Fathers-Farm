@@ -4,6 +4,7 @@ import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   confirmDelete,
   CropCyclePicker,
+  defaultCycleId,
   DateField,
   RecordActions,
   resolveIsoDate,
@@ -29,7 +30,7 @@ export default function CottonWeightScreen() {
 
   const [cycleId, setCycleId] = useState('');
   const [dateText, setDateText] = useState(() => getTodayIso());
-  const selectedCycleId = cycleId || cropCycles[0]?.id || '';
+  const selectedCycleId = cycleId || defaultCycleId(cropCycles, farms);
   // One row per real worker, derived from context so workers that load
   // after first render appear automatically; typed kg is kept per worker.
   const [kgByWorkerId, setKgByWorkerId] = useState<Record<string, string>>({});
