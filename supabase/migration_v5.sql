@@ -4,7 +4,7 @@
 -- Run migration_v4.sql first if you have not run it yet.
 --
 -- Also required in the Supabase Dashboard:
---   Authentication -> Providers -> Email -> turn OFF "Confirm email"
+--   Authentication -> Sign In / Providers -> User Signups -> turn OFF "Confirm email"
 -- Mobile login uses a synthetic internal email, so email confirmation
 -- can never complete and sign-up would get stuck without it.
 -- ============================================================================

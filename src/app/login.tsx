@@ -126,12 +126,12 @@ export default function LoginScreen() {
           'Sign Up Failed',
           emailProviderOff
             ? isMr
-              ? 'Supabase मध्ये Email provider चालू ठेवा, फक्त "Confirm email" बंद करा (Authentication → Providers → Email).'
-              : 'Keep the Email provider ON in Supabase, turn OFF only "Confirm email" (Authentication → Providers → Email).'
+              ? 'Supabase मध्ये Email provider चालू ठेवा, फक्त "Confirm email" बंद करा (Authentication → Sign In / Providers → User Signups).'
+              : 'Keep the Email provider ON in Supabase, turn OFF only "Confirm email" (Authentication → Sign In / Providers → User Signups).'
             : confirmEmailOn
               ? isMr
-              ? 'Supabase मध्ये "Confirm email" बंद करा (Authentication → Providers → Email), मग पुन्हा प्रयत्न करा.'
-              : 'Turn OFF "Confirm email" in Supabase (Authentication → Providers → Email), then try again.'
+              ? 'Supabase मध्ये "Confirm email" बंद करा (Authentication → Sign In / Providers → User Signups), मग पुन्हा प्रयत्न करा.'
+              : 'Turn OFF "Confirm email" in Supabase (Authentication → Sign In / Providers → User Signups), then try again.'
             : error.message
         );
         return;
