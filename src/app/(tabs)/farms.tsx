@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import React, { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   confirmDelete,
@@ -69,6 +69,34 @@ export default function FarmsScreen() {
     setYearlyRentText('');
     setAgreementDate(getTodayIso());
     setPaidRentText('');
+  };
+
+  // Clear leftover input when the user comes back to this tab, so an old
+  // farm name/area never sits in the form. Skip first mount and editing.
+  const firstFocusRef = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocusRef.current) {
+        firstFocusRef.current = false;
+        return;
+      }
+      if (!editingId) resetForm();
+    }, [editingId])
+  );
+
+  // Switching Own <-> Rented starts a fresh form (unless editing).
+  const changeFarmType = (type: FarmType) => {
+    if (type === farmType) return;
+    setFarmType(type);
+    if (!editingId) {
+      setFarmName('');
+      setAreaText('');
+      setAreaUnit('acre');
+      setOwnerName('');
+      setYearlyRentText('');
+      setAgreementDate(getTodayIso());
+      setPaidRentText('');
+    }
   };
 
   const startEdit = (farm: FarmPlot) => {
@@ -144,6 +172,7 @@ export default function FarmsScreen() {
       return;
     }
     await addFarm(data);
+    resetForm();
     Alert.alert(
       isMr ? 'सेव्ह झाले' : 'Saved',
       isMr ? `${farmName} सेव्ह केले आहे.` : `${farmName} has been saved.`,
@@ -228,13 +257,13 @@ export default function FarmsScreen() {
           title={isMr ? 'स्वतःची शेत' : 'Own Farm'}
           subtitle="Own"
           selected={farmType === 'own'}
-          onPress={() => setFarmType('own')}
+          onPress={() => changeFarmType('own')}
         />
         <ToggleCard
           title={isMr ? 'भाड्याने' : 'Rented'}
           subtitle="Rented"
           selected={farmType === 'rented'}
-          onPress={() => setFarmType('rented')}
+          onPress={() => changeFarmType('rented')}
         />
       </View>
 
@@ -322,6 +351,45 @@ export default function FarmsScreen() {
           </Text>
         </>
       ) : null}
+
+      {/* Added farms, visible without opening the List view */}
+      <SectionLabel>
+        {isMr ? `माझी शेती (${farms.length})` : `My Farms (${farms.length})`}
+      </SectionLabel>
+      {farms.length === 0 ? (
+        <Text style={styles.hintText}>
+          {isMr ? 'अद्याप शेत जोडलेले नाही.' : 'No farm added yet.'}
+        </Text>
+      ) : (
+        <View style={{ gap: 8 }}>
+          {farms.map((f) => (
+            <View key={f.id} style={styles.listCard}>
+              <View style={styles.listRow}>
+                <Text style={styles.listTitle}>{f.name}</Text>
+                <Text style={styles.listBadge}>
+                  {f.farm_type === 'own'
+                    ? isMr ? 'स्वतःची' : 'Own'
+                    : isMr ? 'भाड्याने' : 'Rented'}
+                </Text>
+              </View>
+              <Text style={styles.listSub}>
+                {f.area_acres} {isMr ? 'एकर' : 'acres'}
+                {f.farm_type === 'rented' && f.owner_name
+                  ? `  •  ${isMr ? 'मालक' : 'Owner'}: ${f.owner_name}`
+                  : ''}
+                {f.farm_type === 'rented' && f.rent_due_amount
+                  ? `  •  ${isMr ? 'बाकी भाडे' : 'Rent due'} ₹ ${Number(f.rent_due_amount).toLocaleString('en-IN')}`
+                  : ''}
+              </Text>
+              <RecordActions
+                isMr={isMr}
+                onEdit={() => startEdit(f)}
+                onDelete={() => confirmDelete(isMr, f.name, () => deleteFarm(f.id))}
+              />
+            </View>
+          ))}
+        </View>
+      )}
 
       {editingId ? (
         <TouchableOpacity
