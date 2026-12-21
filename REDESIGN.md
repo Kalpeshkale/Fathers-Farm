@@ -1,0 +1,1 @@
+UI refresh: forest green, warm ivory, sage, larger controls, dashboard hero, activity and identity icons. Existing context, translations, database schema and handlers retained. Local .env and generated native folders excluded; restore your own .env and regenerate native folders with Expo if needed. Device build not tested.

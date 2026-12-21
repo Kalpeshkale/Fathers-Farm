@@ -1,0 +1,457 @@
+import { router } from 'expo-router';
+import React, { useState } from 'react';
+import {
+  Alert,
+  Modal,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import {
+  confirmDelete,
+  DashedAddButton,
+  DateField,
+  InputBox,
+  PillGroup,
+  RecordActions,
+  resolveIsoDate,
+  SectionLabel,
+  showValidation,
+} from '../../components/FormControls';
+import { ScreenShell } from '../../components/ScreenShell';
+import { COLORS, RADII } from '../../constants/theme';
+import { getTodayIso, useFarm } from '../../context/FarmContext';
+import { Worker, WorkerCategory } from '../../types/farm';
+
+type WageMode = 'daily' | 'man' | 'kg';
+
+export default function WorkersScreen() {
+  const {
+    lang,
+    workers,
+    advances,
+    cottonEntries,
+    wageEntries,
+    addWorker,
+    updateWorker,
+    deleteWorker,
+    addAdvance,
+    deleteAdvance,
+  } = useFarm();
+  const isMr = lang === 'mr';
+
+  const [wageMode, setWageMode] = useState<WageMode>('man');
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showAdvanceModal, setShowAdvanceModal] = useState(false);
+
+  // Add / Edit Worker form
+  const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newCategory, setNewCategory] = useState<WorkerCategory>('male');
+  const [newRate, setNewRate] = useState('');
+
+  // Advance form
+  const [advWorkerId, setAdvWorkerId] = useState(workers[0]?.id ?? '');
+  const [advAmount, setAdvAmount] = useState('');
+  const [advDate, setAdvDate] = useState(() => getTodayIso());
+
+  const getWorkerStats = (workerId: string) => {
+    const workerAdv = advances
+      .filter((a) => a.worker_id === workerId)
+      .reduce(
+        (s, a) => s + (a.entry_type === 'advance' ? Number(a.amount) : -Number(a.amount)),
+        0
+      );
+    const cottonDue = cottonEntries
+      .filter((c) => c.worker_id === workerId)
+      .reduce((s, c) => s + Number(c.net_payable || 0), 0);
+    const wageDue = wageEntries
+      .filter((w) => w.worker_id === workerId)
+      .reduce((s, w) => s + Math.max(0, Number(w.wage_amount) - Number(w.paid_today)), 0);
+
+    const adv = Math.max(0, workerAdv);
+    const due = Math.max(0, cottonDue + wageDue - workerAdv);
+    return { adv, due };
+  };
+
+  const resetWorkerForm = () => {
+    setEditingWorkerId(null);
+    setNewName('');
+    setNewPhone('');
+    setNewCategory('male');
+    setNewRate('');
+  };
+
+  const startEditWorker = (worker: Worker) => {
+    setEditingWorkerId(worker.id);
+    setNewName(worker.name);
+    setNewPhone(worker.phone ?? '');
+    setNewCategory(worker.category);
+    setNewRate(worker.default_daily_rate ? String(worker.default_daily_rate) : '');
+    setShowAddModal(true);
+  };
+
+  const handleAddWorker = async () => {
+    if (!newName.trim()) {
+      showValidation(isMr, 'मजुराचे नाव टाका.', 'Enter the worker name.');
+      return;
+    }
+    const rate = parseFloat(newRate) || 0;
+    if (rate <= 0) {
+      showValidation(isMr, 'रोजंदारी दर 0 पेक्षा जास्त टाका.', 'Daily rate must be more than 0.');
+      return;
+    }
+    const data = {
+      name: newName.trim(),
+      phone: newPhone.trim(),
+      category: newCategory,
+      default_daily_rate: rate,
+    };
+    if (editingWorkerId) {
+      await updateWorker(editingWorkerId, data);
+    } else {
+      await addWorker(data);
+    }
+    resetWorkerForm();
+    setShowAddModal(false);
+  };
+
+  const handleAddAdvance = async () => {
+    const targetId = advWorkerId || workers[0]?.id;
+    const amt = parseFloat(advAmount) || 0;
+    if (!targetId) {
+      showValidation(isMr, 'आधी मजूर जोडा.', 'Add a worker first.');
+      return;
+    }
+    if (amt <= 0) {
+      showValidation(isMr, 'रक्कम 0 पेक्षा जास्त टाका.', 'Amount must be more than 0.');
+      return;
+    }
+    const resolvedAdvDate = resolveIsoDate(advDate, getTodayIso(), isMr);
+    if (!resolvedAdvDate) return;
+    await addAdvance({
+      worker_id: targetId,
+      entry_date: resolvedAdvDate,
+      entry_type: 'advance',
+      amount: amt,
+      notes: 'उचल नोंद',
+    });
+    setAdvAmount('');
+    setAdvDate(getTodayIso());
+    setShowAdvanceModal(false);
+    Alert.alert(
+      isMr ? 'उचल नोंदवली' : 'Advance Recorded',
+      `₹ ${amt.toLocaleString('en-IN')}`
+    );
+  };
+
+  const headerRight = (
+    <View style={{ flexDirection: 'row', gap: 6 }}>
+      <TouchableOpacity
+        style={styles.headerChip}
+        onPress={() => router.push('/cotton')}
+      >
+        <Text style={styles.headerChipText}>{isMr ? 'कापूस' : 'Cotton'}</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.headerChip}
+        onPress={() => router.push('/sunday-settlement')}
+      >
+        <Text style={styles.headerChipText}>{isMr ? 'हिशेब' : 'Sunday'}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  return (
+    <ScreenShell
+      title={isMr ? 'मजूर' : 'Workers'}
+      subtitle={isMr ? 'उचल व शिल्लक' : 'Advance & Balance'}
+      headerRight={headerRight}
+      ctaLabel={isMr ? 'उचल नोंदवा' : 'Record Advance'}
+      ctaColor={COLORS.amber}
+      onCtaPress={() => {
+        setAdvWorkerId(workers[0]?.id ?? '');
+        setShowAdvanceModal(true);
+      }}
+    >
+      <SectionLabel>{isMr ? 'मजुरी पद्धत' : 'Wage Method'}</SectionLabel>
+      <PillGroup
+        options={[
+          { value: 'daily', label: isMr ? 'रोजंदारी' : 'Daily' },
+          { value: 'man', label: isMr ? 'मण (20 kg)' : 'Man (20 kg)' },
+          { value: 'kg', label: isMr ? 'किलो' : 'Kg' },
+        ]}
+        selected={wageMode}
+        onSelect={setWageMode}
+      />
+
+      <View style={{ height: 14 }} />
+
+      {workers.map((w) => {
+        const { adv, due } = getWorkerStats(w.id);
+        return (
+          <View key={w.id} style={styles.workerCard}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push('/sunday-settlement')}
+            >
+              <View style={styles.workerRow}>
+                <View>
+                  <Text style={styles.workerName}>{w.name}</Text>
+                  <Text style={styles.workerAdv}>
+                    {isMr
+                      ? `रोज ₹ ${Number(w.default_daily_rate || 0).toLocaleString('en-IN')}  •  उचल ₹ ${adv.toLocaleString('en-IN')}`
+                      : `Daily ₹ ${Number(w.default_daily_rate || 0).toLocaleString('en-IN')}  •  Advance ₹ ${adv.toLocaleString('en-IN')}`}
+                  </Text>
+                </View>
+                <Text style={styles.workerDue}>₹ {due.toLocaleString('en-IN')}</Text>
+              </View>
+            </TouchableOpacity>
+            <RecordActions
+              isMr={isMr}
+              onEdit={() => startEditWorker(w)}
+              onDelete={() => confirmDelete(isMr, w.name, () => deleteWorker(w.id))}
+            />
+          </View>
+        );
+      })}
+
+      {workers.length === 0 ? (
+        <Text style={styles.emptyText}>
+          {isMr ? 'अद्याप मजूर जोडलेला नाही.' : 'No worker added yet.'}
+        </Text>
+      ) : null}
+
+      <DashedAddButton
+        label={isMr ? '+ नवीन मजूर' : '+ New Worker'}
+        onPress={() => {
+          resetWorkerForm();
+          setShowAddModal(true);
+        }}
+      />
+
+      <SectionLabel>
+        {isMr ? `उचल नोंदी (${advances.length})` : `Advance Entries (${advances.length})`}
+      </SectionLabel>
+      {advances.slice(0, 20).map((entry) => {
+        const worker = workers.find((w) => w.id === entry.worker_id);
+        return (
+          <View key={entry.id} style={styles.workerCard}>
+            <Text style={styles.workerName}>
+              {worker?.name ?? (isMr ? 'मजूर' : 'Worker')} • ₹{' '}
+              {Number(entry.amount || 0).toLocaleString('en-IN')}
+            </Text>
+            <Text style={styles.workerAdv}>
+              {entry.entry_date}  •{' '}
+              {entry.entry_type === 'advance'
+                ? isMr ? 'उचल' : 'Advance'
+                : isMr ? 'हिशेब जमा' : 'Settlement'}
+            </Text>
+            <RecordActions
+              isMr={isMr}
+              onDelete={() =>
+                confirmDelete(
+                  isMr,
+                  `${worker?.name ?? ''} ₹ ${Number(entry.amount || 0).toLocaleString('en-IN')}`,
+                  () => deleteAdvance(entry.id)
+                )
+              }
+            />
+          </View>
+        );
+      })}
+
+      {/* Add Worker Modal */}
+      <Modal visible={showAddModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {editingWorkerId
+                ? isMr ? 'मजूर बदला' : 'Edit Worker'
+                : isMr ? 'नवीन मजूर जोडा' : 'Add New Worker'}
+            </Text>
+            <SectionLabel>{isMr ? 'मजुराचे नाव' : 'Worker Name'}</SectionLabel>
+            <InputBox
+              value={newName}
+              onChangeText={setNewName}
+              placeholder={isMr ? 'उदा. रमेश' : 'e.g. Ramesh'}
+            />
+            <SectionLabel>{isMr ? 'मोबाईल नंबर' : 'Mobile Number'}</SectionLabel>
+            <InputBox
+              value={newPhone}
+              onChangeText={setNewPhone}
+              placeholder="98XXXXXXXX"
+              keyboardType="phone-pad"
+            />
+            <SectionLabel>{isMr ? 'प्रकार' : 'Category'}</SectionLabel>
+            <PillGroup
+              options={[
+                { value: 'male', label: isMr ? 'पुरुष' : 'Male' },
+                { value: 'female', label: isMr ? 'महिला' : 'Female' },
+                { value: 'contract', label: isMr ? 'कंत्राटी' : 'Contract' },
+              ]}
+              selected={newCategory}
+              onSelect={setNewCategory}
+            />
+            <SectionLabel>{isMr ? 'रोजंदारी दर' : 'Daily Rate'}</SectionLabel>
+            <InputBox value={newRate} onChangeText={setNewRate} prefix="₹ " keyboardType="numeric" />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancel}
+                onPress={() => {
+                  resetWorkerForm();
+                  setShowAddModal(false);
+                }}
+              >
+                <Text style={styles.modalCancelText}>{isMr ? 'रद्द' : 'Cancel'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalConfirm} onPress={handleAddWorker}>
+                <Text style={styles.modalConfirmText}>
+                  {editingWorkerId ? (isMr ? 'सेव्ह करा' : 'Save') : isMr ? 'जोडा' : 'Add'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Advance Modal */}
+      <Modal visible={showAdvanceModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{isMr ? 'उचल नोंदवा' : 'Record Advance'}</Text>
+            <SectionLabel>{isMr ? 'मजूर निवडा' : 'Select Worker'}</SectionLabel>
+            <PillGroup
+              options={workers.map((w) => ({ value: w.id, label: w.name }))}
+              selected={advWorkerId || (workers[0]?.id ?? '')}
+              onSelect={setAdvWorkerId}
+            />
+            <SectionLabel>{isMr ? 'रक्कम' : 'Amount'}</SectionLabel>
+            <InputBox value={advAmount} onChangeText={setAdvAmount} prefix="₹ " keyboardType="numeric" />
+            <DateField
+              label={isMr ? 'तारीख' : 'Date'}
+              value={advDate}
+              onChangeText={setAdvDate}
+              todayIso={getTodayIso()}
+              isMr={isMr}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancel}
+                onPress={() => setShowAdvanceModal(false)}
+              >
+                <Text style={styles.modalCancelText}>{isMr ? 'रद्द' : 'Cancel'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalConfirm, { backgroundColor: COLORS.amber }]}
+                onPress={handleAddAdvance}
+              >
+                <Text style={styles.modalConfirmText}>{isMr ? 'सेव्ह करा' : 'Save'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </ScreenShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerChip: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  headerChipText: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  workerCard: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: RADII.card,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 10,
+  },
+  workerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  workerName: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  workerAdv: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  workerDue: {
+    fontSize: 21,
+    fontWeight: '700',
+    color: COLORS.red,
+  },
+  emptyText: {
+    fontSize: 15,
+    color: COLORS.textSecondary,
+    marginBottom: 10,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: COLORS.bg,
+    borderRadius: RADII.card,
+    padding: 20,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 6,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+  },
+  modalCancel: {
+    flex: 1,
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancelText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  modalConfirm: {
+    flex: 1,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: COLORS.green,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalConfirmText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+});
