@@ -1,5 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from 'expo-speech-recognition';
 import {
   Alert,
   KeyboardTypeOptions,
@@ -68,7 +72,13 @@ interface InputBoxProps {
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   autoCorrect?: boolean;
   maxLength?: number;
+  /** Show a mic button: farmer speaks in Marathi, text fills the field. */
+  voice?: boolean;
 }
+
+// Only one field listens at a time; speech events are global, so the
+// active field id decides which InputBox receives the transcript.
+let activeMicId: string | null = null;
 
 export function resolveIsoDate(
   value: string,
@@ -321,16 +331,85 @@ export function InputBox({
   autoCapitalize,
   autoCorrect,
   maxLength,
+  voice = false,
 }: InputBoxProps) {
+  const micId = useId();
+  const [listening, setListening] = useState(false);
+
+  useSpeechRecognitionEvent('result', (event) => {
+    if (!voice || activeMicId !== micId) return;
+    const transcript = event.results[0]?.transcript?.trim();
+    if (transcript) onChangeText(transcript);
+    if (event.isFinal) {
+      activeMicId = null;
+      setListening(false);
+    }
+  });
+  useSpeechRecognitionEvent('error', (event) => {
+    if (!voice || activeMicId !== micId) return;
+    activeMicId = null;
+    setListening(false);
+    if (event.error !== 'aborted' && event.error !== 'no-speech') {
+      Alert.alert(
+        'आवाज ओळखता आला नाही',
+        'पुन्हा माईक दाबून मराठीत स्पष्ट बोला.'
+      );
+    }
+  });
+  useSpeechRecognitionEvent('end', () => {
+    if (activeMicId === micId) {
+      activeMicId = null;
+      setListening(false);
+    }
+  });
+
+  const toggleMic = async () => {
+    if (listening) {
+      try {
+        ExpoSpeechRecognitionModule.stop();
+      } catch {
+        // already stopped
+      }
+      activeMicId = null;
+      setListening(false);
+      return;
+    }
+    try {
+      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert(
+          'माईक परवानगी हवी',
+          'फोनच्या Settings मध्ये या अॅपला माईक परवानगी द्या.'
+        );
+        return;
+      }
+      activeMicId = micId;
+      setListening(true);
+      ExpoSpeechRecognitionModule.start({
+        lang: 'mr-IN',
+        interimResults: true,
+        continuous: false,
+        maxAlternatives: 1,
+      });
+    } catch {
+      activeMicId = null;
+      setListening(false);
+      Alert.alert(
+        'माईक उपलब्ध नाही',
+        'आवाजासाठी अॅपची नवीन build (development/APK) लागेल. Expo Go मध्ये माईक चालत नाही.'
+      );
+    }
+  };
+
   return (
-    <View style={styles.inputBox}>
+    <View style={[styles.inputBox, listening && styles.inputBoxListening]}>
       {prefix ? <Text style={styles.inputPrefix}>{prefix}</Text> : null}
       <TextInput
         style={styles.inputField}
         value={value}
         onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={COLORS.textSecondary}
+        placeholder={listening ? 'बोला… ऐकत आहे' : placeholder}
+        placeholderTextColor={listening ? COLORS.green : COLORS.textSecondary}
         keyboardType={keyboardType}
         secureTextEntry={secureTextEntry}
         autoCapitalize={autoCapitalize}
@@ -338,6 +417,20 @@ export function InputBox({
         maxLength={maxLength}
       />
       {suffix ? <Text style={styles.inputSuffix}>{suffix}</Text> : null}
+      {voice ? (
+        <TouchableOpacity
+          style={[styles.micBtn, listening && styles.micBtnActive]}
+          activeOpacity={0.8}
+          onPress={toggleMic}
+          accessibilityLabel={listening ? 'थांबवा' : 'मराठीत बोला'}
+        >
+          <Ionicons
+            name={listening ? 'stop-circle' : 'mic'}
+            size={22}
+            color={listening ? COLORS.white : COLORS.green}
+          />
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 }
@@ -588,6 +681,22 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.text,
     paddingVertical: 0,
+  },
+  inputBoxListening: {
+    borderColor: COLORS.green,
+    borderWidth: 2,
+  },
+  micBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.greenTint,
+    marginLeft: 8,
+  },
+  micBtnActive: {
+    backgroundColor: COLORS.red,
   },
   inputSuffix: {
     fontSize: 14,

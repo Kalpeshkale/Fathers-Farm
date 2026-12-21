@@ -185,6 +185,7 @@ export default function SellScreen() {
         value={broker}
         onChangeText={setBroker}
         placeholder={isMr ? 'दलाल / व्यापारी नाव' : 'Broker name'}
+        voice
       />
 
       <View style={styles.rowGap}>

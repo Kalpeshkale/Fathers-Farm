@@ -229,6 +229,7 @@ export default function LoginScreen() {
               value={fullName}
               onChangeText={setFullName}
               placeholder={isMr ? 'उदा. राम पाटील' : 'e.g. Ram Patil'}
+              voice
               autoCapitalize="words"
             />
             <SectionLabel>{isMr ? 'गाव (ऐच्छिक)' : 'Village (optional)'}</SectionLabel>
@@ -236,6 +237,7 @@ export default function LoginScreen() {
               value={village}
               onChangeText={setVillage}
               placeholder={isMr ? 'गावाचे नाव' : 'Village name'}
+              voice
               autoCapitalize="words"
             />
           </>

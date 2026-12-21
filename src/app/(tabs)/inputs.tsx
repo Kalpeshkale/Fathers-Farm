@@ -203,6 +203,7 @@ export default function InputsScreen() {
             value={customItem}
             onChangeText={setCustomItem}
             placeholder={isMr ? 'नवीन मालाचे नाव' : 'Enter item name'}
+        voice
           />
         </View>
       ) : null}
@@ -212,6 +213,7 @@ export default function InputsScreen() {
         value={shopName}
         onChangeText={setShopName}
         placeholder={isMr ? 'कृषी सेवा केंद्र नाव' : 'Shop name'}
+        voice
       />
 
       <DateField

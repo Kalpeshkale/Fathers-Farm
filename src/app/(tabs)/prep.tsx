@@ -161,6 +161,7 @@ export default function PrepScreen() {
         value={ownerName}
         onChangeText={setOwnerName}
         placeholder={isMr ? 'मालकाचे नाव' : 'Owner name'}
+        voice
       />
 
       <DateField

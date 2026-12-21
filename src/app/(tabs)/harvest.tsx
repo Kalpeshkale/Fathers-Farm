@@ -179,6 +179,7 @@ export default function HarvestScreen() {
         value={machineOwner}
         onChangeText={setMachineOwner}
         placeholder={isMr ? 'मालकाचे नाव' : 'Owner name'}
+        voice
       />
 
       <DateField

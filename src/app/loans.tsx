@@ -143,6 +143,7 @@ export default function LoansScreen() {
         value={lenderName}
         onChangeText={setLenderName}
         placeholder={isMr ? 'देणाऱ्याचे नाव' : 'Lender name'}
+        voice
       />
 
       <View style={styles.rowGap}>

@@ -277,6 +277,7 @@ export default function WorkersScreen() {
               value={newName}
               onChangeText={setNewName}
               placeholder={isMr ? 'उदा. रमेश' : 'e.g. Ramesh'}
+              voice
             />
             <SectionLabel>{isMr ? 'मोबाईल नंबर' : 'Mobile Number'}</SectionLabel>
             <InputBox

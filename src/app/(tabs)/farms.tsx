@@ -272,6 +272,7 @@ export default function FarmsScreen() {
         value={farmName}
         onChangeText={setFarmName}
         placeholder={isMr ? 'उदा. गट नं. 112 - नदीकाठ' : 'e.g. Plot 112'}
+        voice
       />
 
       <SectionLabel>{isMr ? 'क्षेत्र' : 'Area'}</SectionLabel>
@@ -302,6 +303,7 @@ export default function FarmsScreen() {
             value={ownerName}
             onChangeText={setOwnerName}
             placeholder={isMr ? 'मालकाचे नाव' : 'Owner name'}
+        voice
           />
 
           <View style={styles.rowGap}>

@@ -606,6 +606,7 @@ export default function CropsSowingScreen() {
                 value={tractorOwner}
                 onChangeText={setTractorOwner}
                 placeholder={isMr ? 'ट्रॅक्टर मालक नाव' : 'Owner name'}
+        voice
               />
             </>
           ) : null}
