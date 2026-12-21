@@ -28,7 +28,7 @@ const CROPS = [
 ];
 
 export default function HarvestScreen() {
-  const { lang, farms, landPrepEntries, addLandPrepEntry, updateLandPrepEntry, deleteLandPrepEntry } =
+  const { lang, farms, cropCycles, landPrepEntries, addLandPrepEntry, updateLandPrepEntry, deleteLandPrepEntry } =
     useFarm();
   const isMr = lang === 'mr';
 
@@ -42,6 +42,20 @@ export default function HarvestScreen() {
   const [dateText, setDateText] = useState(() => getTodayIso());
   const [editingId, setEditingId] = useState<string | null>(null);
   const selectedFarmId = farmId || farms[0]?.id || '';
+  // Only crops actually growing on the selected farm.
+  const farmCropCycles = cropCycles.filter(
+    (c) => c.farm_id === selectedFarmId && c.status === 'active'
+  );
+  const cropOptions =
+    farmCropCycles.length > 0
+      ? farmCropCycles.map((c) => ({
+          value: c.crop_name,
+          label: `${c.crop_name}${c.area_acres ? ` (${c.area_acres} ${isMr ? 'एकर' : 'ac'})` : ''}`,
+        }))
+      : CROPS;
+  const activeCrop = cropOptions.some((c) => c.value === crop)
+    ? crop
+    : cropOptions[0].value;
   const harvestEntries = landPrepEntries.filter((e) => e.work_type.startsWith('कापणी'));
 
   const acres = parseFloat(acresText) || 0;
@@ -101,7 +115,7 @@ export default function HarvestScreen() {
     const data = {
       date: resolvedDate,
       farm_id: selectedFarmId,
-      work_type: `कापणी (${crop})`,
+      work_type: `कापणी (${activeCrop})`,
       tractor_owner_name: machineOwner.trim(),
       rate_type: 'per_acre' as const,
       rate,
@@ -115,14 +129,14 @@ export default function HarvestScreen() {
       resetForm();
       Alert.alert(
         isMr ? 'सेव्ह झाले' : 'Saved',
-        isMr ? `${crop} कापणी नोंद बदलली.` : `${crop} harvest updated.`
+        isMr ? `${activeCrop} कापणी नोंद बदलली.` : `${activeCrop} harvest updated.`
       );
       return;
     }
     await addLandPrepEntry(data);
     Alert.alert(
       isMr ? 'सेव्ह झाले' : 'Saved',
-      isMr ? `${crop} कापणी नोंद सेव्ह झाली.` : `${crop} harvest saved.`,
+      isMr ? `${activeCrop} कापणी नोंद सेव्ह झाली.` : `${activeCrop} harvest saved.`,
       [{ text: 'OK', onPress: () => router.back() }]
     );
   };
@@ -143,14 +157,38 @@ export default function HarvestScreen() {
         <Text style={styles.hintText}>{isMr ? 'आधी शेत जोडा.' : 'Add a farm first.'}</Text>
       ) : (
         <PillGroup
-          options={farms.map((f) => ({ value: f.id, label: f.name }))}
+          options={farms.map((f) => ({
+            value: f.id,
+            label: `${f.name} (${f.area_acres} ${isMr ? 'एकर' : 'ac'})`,
+          }))}
           selected={selectedFarmId}
-          onSelect={setFarmId}
+          onSelect={(id) => {
+            setFarmId(id);
+            const first = cropCycles.find(
+              (c) => c.farm_id === id && c.status === 'active'
+            );
+            if (first) {
+              setCrop(first.crop_name);
+              if (!editingId && first.area_acres) {
+                setAcresText(String(first.area_acres));
+              }
+            }
+          }}
         />
       )}
 
       <SectionLabel>{isMr ? 'पीक' : 'Crop'}</SectionLabel>
-      <PillGroup options={CROPS} selected={crop} onSelect={setCrop} />
+      <PillGroup
+        options={cropOptions}
+        selected={activeCrop}
+        onSelect={(name) => {
+          setCrop(name);
+          const cycle = farmCropCycles.find((c) => c.crop_name === name);
+          if (!editingId && cycle?.area_acres) {
+            setAcresText(String(cycle.area_acres));
+          }
+        }}
+      />
 
       <SectionLabel>{isMr ? 'कशी करणार?' : 'Method'}</SectionLabel>
       <View style={styles.rowGap}>

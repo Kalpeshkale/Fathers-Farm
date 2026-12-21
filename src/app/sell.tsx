@@ -7,7 +7,6 @@ import {
   defaultCycleId,
   DateField,
   InputBox,
-  PillGroup,
   RecordActions,
   resolveIsoDate,
   SectionLabel,
@@ -43,10 +42,17 @@ export default function SellScreen() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const selectedCycleId = cycleId || defaultCycleId(cropCycles, farms);
 
+  const selectedCycle = cropCycles.find((c) => c.id === selectedCycleId);
+  const activeCrop = selectedCycle?.crop_name || crop;
   const qtl = parseFloat(quintalText) || 0;
   const rate = parseFloat(rateText.replace(/[^0-9.]/g, '')) || 0;
   const gross = Math.round(qtl * rate);
-  const deductions = Math.round(gross * 0.024167); // ~2.4% commission & hamali (2,320 on 96,000)
+  const [deductionText, setDeductionText] = useState('');
+  const autoDeductions = Math.round(gross * 0.024167); // ~2.4% commission & hamali
+  const deductions =
+    deductionText.trim() === ''
+      ? autoDeductions
+      : Math.round(parseFloat(deductionText.replace(/[^0-9.]/g, '')) || 0);
   const net = Math.max(0, gross - deductions);
   const received = parseFloat(receivedText.replace(/[^0-9.]/g, '')) || 0;
   const pending = Math.max(0, net - received);
@@ -57,6 +63,7 @@ export default function SellScreen() {
     setQuintalText('');
     setRateText('');
     setReceivedText('');
+    setDeductionText('');
     setDateText(getTodayIso());
   };
 
@@ -67,6 +74,7 @@ export default function SellScreen() {
     setQuintalText(String(sale.quantity_quintals ?? ''));
     setRateText(String(sale.rate_per_quintal ?? ''));
     setReceivedText(String(sale.received_amount ?? ''));
+    setDeductionText(String(sale.deductions ?? ''));
     setCycleId(sale.crop_cycle_id ?? '');
     setDateText(sale.date || getTodayIso());
   };
@@ -105,7 +113,7 @@ export default function SellScreen() {
     const data = {
       date: resolvedDate,
       crop_cycle_id: selectedCycleId,
-      crop_name: crop,
+      crop_name: activeCrop,
       quantity_quintals: qtl,
       rate_per_quintal: rate,
       broker_name: broker.trim(),
@@ -120,7 +128,7 @@ export default function SellScreen() {
       resetForm();
       Alert.alert(
         isMr ? 'विक्री सेव्ह झाली' : 'Sale Saved',
-        isMr ? `${crop} विक्री नोंद बदलली.` : `${crop} sale updated.`
+        isMr ? `${activeCrop} विक्री नोंद बदलली.` : `${activeCrop} sale updated.`
       );
       return;
     }
@@ -128,8 +136,8 @@ export default function SellScreen() {
     Alert.alert(
       isMr ? 'विक्री सेव्ह झाली' : 'Sale Saved',
       isMr
-        ? `${crop} ${qtl} क्विंटल विक्री सेव्ह झाली.`
-        : `Saved ${qtl} qtl ${crop} sale.`,
+        ? `${activeCrop} ${qtl} क्विंटल विक्री सेव्ह झाली.`
+        : `Saved ${qtl} qtl ${activeCrop} sale.`,
       [{ text: 'OK', onPress: () => router.back() }]
     );
   };
@@ -178,8 +186,11 @@ export default function SellScreen() {
         isMr={isMr}
       />
 
-      <SectionLabel>{isMr ? 'पीक' : 'Crop'}</SectionLabel>
-      <PillGroup options={CROPS} selected={crop} onSelect={setCrop} />
+      <Text style={styles.hintText}>
+        {isMr
+          ? `विक्री पीक: ${activeCrop} (वर निवडलेल्या शेतातील पीक)`
+          : `Selling: ${activeCrop} (crop selected above)`}
+      </Text>
 
       <SectionLabel>{isMr ? 'दलाल' : 'Broker'}</SectionLabel>
       <InputBox
@@ -199,6 +210,17 @@ export default function SellScreen() {
           <InputBox value={rateText} onChangeText={setRateText} prefix="₹ " keyboardType="numeric" />
         </View>
       </View>
+
+      <SectionLabel>
+        {isMr ? 'कमिशन, हमाली कपात (₹)' : 'Commission & Hamali Deduction (₹)'}
+      </SectionLabel>
+      <InputBox
+        value={deductionText}
+        onChangeText={setDeductionText}
+        placeholder={String(autoDeductions)}
+        prefix="₹ "
+        keyboardType="numeric"
+      />
 
       <SectionLabel>{isMr ? 'मिळालेले' : 'Received'}</SectionLabel>
       <InputBox value={receivedText} onChangeText={setReceivedText} prefix="₹ " keyboardType="numeric" />
@@ -264,6 +286,12 @@ export default function SellScreen() {
 }
 
 const styles = StyleSheet.create({
+  hintText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.green,
+    marginTop: 10,
+  },
   rowGap: {
     flexDirection: 'row',
     gap: 10,

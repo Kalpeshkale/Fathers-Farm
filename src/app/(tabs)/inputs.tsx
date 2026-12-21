@@ -18,13 +18,15 @@ import {
 import { ScreenShell } from '../../components/ScreenShell';
 import { COLORS, RADII } from '../../constants/theme';
 import { getTodayIso, useFarm } from '../../context/FarmContext';
-import { InputCategory, InputPurchase } from '../../types/farm';
+import { InputCategory, InputPurchase, InputUnit } from '../../types/farm';
 
 const ITEMS_BY_CATEGORY: Record<InputCategory, { value: string; label: string }[]> = {
   seed: [
-    { value: 'सोयाबीन बियाणे', label: 'सोयाबीन' },
     { value: 'कापूस बियाणे', label: 'कापूस' },
+    { value: 'सोयाबीन बियाणे', label: 'सोयाबीन' },
     { value: 'तूर बियाणे', label: 'तूर' },
+    { value: 'गहू बियाणे', label: 'गहू' },
+    { value: 'हरभरा बियाणे', label: 'हरभरा' },
     { value: '__new__', label: '+ नवीन' },
   ],
   fertilizer: [
@@ -63,6 +65,7 @@ export default function InputsScreen() {
   const [cycleId, setCycleId] = useState('');
   const [dateText, setDateText] = useState(() => getTodayIso());
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [unit, setUnit] = useState<InputUnit>('bag');
 
   const qty = parseFloat(qtyText) || 0;
   const rate = parseFloat(rateText.replace(/[^0-9.]/g, '')) || 0;
@@ -72,7 +75,19 @@ export default function InputsScreen() {
 
   const handleCategoryChange = (cat: InputCategory) => {
     setCategory(cat);
-    setItem(ITEMS_BY_CATEGORY[cat][0].value);
+    setUnit(cat === 'spray' ? 'litre' : 'bag');
+    if (cat === 'seed') {
+      // Seed of the selected crop first - farmer buys that seed.
+      const cycle = cropCycles.find((c) => c.id === selectedCycleId);
+      const seedItem = cycle ? `${cycle.crop_name} बियाणे` : '';
+      setItem(
+        ITEMS_BY_CATEGORY.seed.some((i) => i.value === seedItem)
+          ? seedItem
+          : ITEMS_BY_CATEGORY.seed[0].value
+      );
+    } else {
+      setItem(ITEMS_BY_CATEGORY[cat][0].value);
+    }
   };
 
   const selectedCycleId = cycleId || defaultCycleId(cropCycles, farms);
@@ -98,6 +113,7 @@ export default function InputsScreen() {
     setRateText(String(entry.rate ?? ''));
     setPaidText(String(entry.paid_amount ?? ''));
     setCycleId(entry.crop_cycle_id ?? '');
+    setUnit(entry.unit ?? 'bag');
     setDateText(entry.date || getTodayIso());
   };
 
@@ -139,7 +155,7 @@ export default function InputsScreen() {
       category,
       item_name: finalItem,
       quantity: qty,
-      unit: category === 'spray' ? ('litre' as const) : ('bag' as const),
+      unit,
       rate,
       total_amount: total,
       paid_amount: paid,
@@ -227,7 +243,7 @@ export default function InputsScreen() {
 
       <View style={styles.rowGap}>
         <View style={{ flex: 1 }}>
-          <SectionLabel>{category === 'spray' ? (isMr ? 'लिटर' : 'Litre') : isMr ? 'बॅग' : 'Bags'}</SectionLabel>
+          <SectionLabel>{isMr ? 'प्रमाण' : 'Quantity'}</SectionLabel>
           <InputBox value={qtyText} onChangeText={setQtyText} keyboardType="decimal-pad" />
         </View>
         <View style={{ flex: 1 }}>
@@ -235,6 +251,17 @@ export default function InputsScreen() {
           <InputBox value={rateText} onChangeText={setRateText} prefix="₹ " keyboardType="numeric" />
         </View>
       </View>
+
+      <SectionLabel>{isMr ? 'एकक' : 'Unit'}</SectionLabel>
+      <PillGroup
+        options={[
+          { value: 'bag', label: isMr ? 'बॅग / पॅकेट' : 'Bag / Packet' },
+          { value: 'kg', label: isMr ? 'किलो' : 'Kg' },
+          { value: 'litre', label: isMr ? 'लिटर' : 'Litre' },
+        ]}
+        selected={unit}
+        onSelect={setUnit}
+      />
 
       <SectionLabel>{isMr ? 'दिलेले' : 'Paid'}</SectionLabel>
       <InputBox value={paidText} onChangeText={setPaidText} prefix="₹ " keyboardType="numeric" />

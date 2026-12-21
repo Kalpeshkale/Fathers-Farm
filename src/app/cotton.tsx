@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   confirmDelete,
+  InputBox,
   CropCyclePicker,
   defaultCycleId,
   DateField,
@@ -21,7 +22,7 @@ interface CottonRow {
   kgText: string;
 }
 
-const RATE_PER_MAN = 200; // ₹ 200 / मण (20 kg)
+const DEFAULT_RATE_PER_MAN = 200; // ₹ / मण (20 kg), farmer can change
 
 export default function CottonWeightScreen() {
   const { lang, farms, workers, cropCycles, cottonEntries, addCottonEntry, deleteCottonEntry } =
@@ -29,6 +30,8 @@ export default function CottonWeightScreen() {
   const isMr = lang === 'mr';
 
   const [cycleId, setCycleId] = useState('');
+  const [rateText, setRateText] = useState(String(DEFAULT_RATE_PER_MAN));
+  const RATE_PER_MAN = parseFloat(rateText) || DEFAULT_RATE_PER_MAN;
   const [dateText, setDateText] = useState(() => getTodayIso());
   const selectedCycleId = cycleId || defaultCycleId(cropCycles, farms);
   // One row per real worker, derived from context so workers that load
@@ -103,7 +106,7 @@ export default function CottonWeightScreen() {
   return (
     <ScreenShell
       title={isMr ? 'कापूस वजन - आज' : 'Cotton Weight - Today'}
-      subtitle={isMr ? 'दर: ₹ 200 / मण (20 kg)' : 'Rate: ₹ 200 / Man (20 kg)'}
+      subtitle={isMr ? `दर: ₹ ${RATE_PER_MAN} / मण (20 kg)` : `Rate: ₹ ${RATE_PER_MAN} / Man (20 kg)`}
       footerSummary={
         <View style={styles.footerRow}>
           <Text style={styles.footerLeft}>
@@ -125,6 +128,8 @@ export default function CottonWeightScreen() {
           router.push({ pathname: '/(tabs)/crops', params: { mode: 'cycle' } } as never)
         }
       />
+      <SectionLabel>{isMr ? 'दर (₹ / मण 20 kg)' : 'Rate (₹ / Man 20 kg)'}</SectionLabel>
+      <InputBox value={rateText} onChangeText={setRateText} prefix="₹ " keyboardType="numeric" />
       <DateField
         label={isMr ? 'तारीख' : 'Date'}
         value={dateText}

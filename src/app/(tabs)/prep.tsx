@@ -147,9 +147,19 @@ export default function PrepScreen() {
         <Text style={styles.hintText}>{isMr ? 'आधी शेत जोडा.' : 'Add a farm first.'}</Text>
       ) : (
         <PillGroup
-          options={farms.map((f) => ({ value: f.id, label: f.name }))}
+          options={farms.map((f) => ({
+            value: f.id,
+            label: `${f.name} (${f.area_acres} ${isMr ? 'एकर' : 'ac'})`,
+          }))}
           selected={selectedFarmId}
-          onSelect={setFarmId}
+          onSelect={(id) => {
+            setFarmId(id);
+            const farm = farms.find((f) => f.id === id);
+            // Tractor work is usually on the whole farm - prefill area.
+            if (farm && rateType === 'per_acre' && !editingId) {
+              setQtyText(String(farm.area_acres ?? ''));
+            }
+          }}
         />
       )}
 

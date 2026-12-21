@@ -30,10 +30,19 @@ export default function LoansScreen() {
   const [period, setPeriod] = useState<LoanInterestPeriod>('monthly');
   const [paidText, setPaidText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [todayMs] = useState(() => Date.now());
 
   const principal = parseFloat(principalText.replace(/[^0-9.]/g, '')) || 0;
   const pct = parseFloat(ratePercent) || 0;
-  const months = period === 'monthly' ? 4 : 1;
+  // Interest for the actual time since the loan date, not a fixed guess.
+  const loanDate = new Date(`${dateText}T00:00:00`);
+  const monthsElapsed = Number.isNaN(loanDate.getTime())
+    ? 0
+    : Math.max(
+        0,
+        (todayMs - loanDate.getTime()) / (1000 * 60 * 60 * 24 * 30.44)
+      );
+  const months = period === 'monthly' ? monthsElapsed : monthsElapsed / 12;
   const interest = Math.round((principal * pct * months) / 100);
   const paid = parseFloat(paidText.replace(/[^0-9.]/g, '')) || 0;
   const balance = Math.max(0, principal + interest - paid);
@@ -123,7 +132,7 @@ export default function LoansScreen() {
       ctaLabel={
         editingId
           ? isMr ? 'बदल सेव्ह करा' : 'Save Changes'
-          : isMr ? 'परतफेड नोंदवा' : 'Record Repayment'
+          : isMr ? 'उधारी सेव्ह करा' : 'Save Loan'
       }
       onCtaPress={handleSave}
     >
