@@ -114,7 +114,20 @@ export default function LoginScreen() {
         },
       });
       if (error) {
-        showError('नोंदणी अयशस्वी', 'Sign Up Failed', error.message);
+        // Supabase validates the internal synthetic email only when it is
+        // about to send a confirmation mail, i.e. "Confirm email" is ON.
+        const confirmEmailOn =
+          error.message.toLowerCase().includes('is invalid') ||
+          (error as { code?: string }).code === 'email_address_invalid';
+        showError(
+          'नोंदणी अयशस्वी',
+          'Sign Up Failed',
+          confirmEmailOn
+            ? isMr
+              ? 'Supabase मध्ये "Confirm email" बंद करा (Authentication → Providers → Email), मग पुन्हा प्रयत्न करा.'
+              : 'Turn OFF "Confirm email" in Supabase (Authentication → Providers → Email), then try again.'
+            : error.message
+        );
         return;
       }
 
