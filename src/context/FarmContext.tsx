@@ -47,6 +47,7 @@ const STORAGE_KEYS = {
   LOANS: 'ff_loans_v3',
   SYNC_QUEUE: 'ff_sync_queue_v3',
   LAST_SYNC: 'ff_last_sync_v3',
+  DATA_OWNER: 'ff_data_owner_v1',
 };
 
 function isUuid(val?: string | null): val is string {
@@ -450,9 +451,55 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) return;
     const handleSession = async (nextSession: Session | null) => {
       setSession(nextSession);
-      if (nextSession?.user?.id) {
-        await pullFromSupabase(nextSession.user.id);
+      const uid = nextSession?.user?.id;
+      if (!uid) return;
+
+      // Local records belong to one farmer. If a different farmer signs
+      // in on this phone, clear the previous farmer's local data and
+      // sync queue first so it can never show up or upload under the
+      // new farmer's account.
+      try {
+        const owner = await AsyncStorage.getItem(STORAGE_KEYS.DATA_OWNER);
+        if (owner && owner !== uid) {
+          const entityKeys = [
+            STORAGE_KEYS.FARMS, STORAGE_KEYS.CYCLES, STORAGE_KEYS.TRACTOR_OWNERS,
+            STORAGE_KEYS.LAND_PREP, STORAGE_KEYS.SHOPS, STORAGE_KEYS.INPUTS,
+            STORAGE_KEYS.WORKERS, STORAGE_KEYS.COTTON_PICKING, STORAGE_KEYS.WAGES,
+            STORAGE_KEYS.ADVANCES, STORAGE_KEYS.BROKERS, STORAGE_KEYS.SALES,
+            STORAGE_KEYS.LOANS, STORAGE_KEYS.SYNC_QUEUE, STORAGE_KEYS.LAST_SYNC,
+          ];
+          await AsyncStorage.multiRemove(entityKeys);
+          setFarms([]); setCropCycles([]); setTractorOwners([]);
+          setLandPrepEntries([]); setShops([]); setInputPurchases([]);
+          setWorkers([]); setCottonEntries([]); setWageEntries([]);
+          setAdvances([]); setBrokers([]); setCropSales([]); setLoans([]);
+          setSyncQueue([]); setLastSyncAt(null); setSyncErrors([]);
+        }
+        await AsyncStorage.setItem(STORAGE_KEYS.DATA_OWNER, uid);
+      } catch (err) {
+        console.warn('Data owner check failed:', err);
       }
+
+      // Make sure the farmer profile row exists (new sign-ups, including
+      // email-confirmation flow where the first login comes later).
+      // ignoreDuplicates keeps an existing profile untouched.
+      try {
+        const meta = nextSession.user.user_metadata ?? {};
+        const { error: profileError } = await supabase!.from('profiles').upsert(
+          {
+            id: uid,
+            full_name: typeof meta.full_name === 'string' ? meta.full_name : '',
+            village: typeof meta.village === 'string' ? meta.village : '',
+            preferred_lang: meta.preferred_lang === 'en' ? 'en' : 'mr',
+          },
+          { onConflict: 'id', ignoreDuplicates: true }
+        );
+        if (profileError) console.warn('Profile ensure failed:', profileError.message);
+      } catch (err) {
+        console.warn('Profile ensure failed:', err);
+      }
+
+      await pullFromSupabase(uid);
     };
     supabase.auth.getSession().then(({ data }) => {
       handleSession(data.session ?? null);

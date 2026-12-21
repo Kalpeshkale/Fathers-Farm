@@ -65,6 +65,8 @@ interface InputBoxProps {
   prefix?: string;
   keyboardType?: KeyboardTypeOptions;
   secureTextEntry?: boolean;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  autoCorrect?: boolean;
 }
 
 export function resolveIsoDate(
@@ -315,6 +317,8 @@ export function InputBox({
   prefix,
   keyboardType = 'default',
   secureTextEntry = false,
+  autoCapitalize,
+  autoCorrect,
 }: InputBoxProps) {
   return (
     <View style={styles.inputBox}>
@@ -327,6 +331,8 @@ export function InputBox({
         placeholderTextColor={COLORS.textSecondary}
         keyboardType={keyboardType}
         secureTextEntry={secureTextEntry}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
       />
       {suffix ? <Text style={styles.inputSuffix}>{suffix}</Text> : null}
     </View>
