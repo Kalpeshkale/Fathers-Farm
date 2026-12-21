@@ -123,6 +123,7 @@ export default function HomeScreen() {
     inputPurchases,
     landPrepEntries,
     loans,
+    farmerName,
   } = useFarm();
 
   // Compute pending labour dues for the weekly banner
@@ -206,7 +207,7 @@ export default function HomeScreen() {
 
   return (
     <ScreenShell
-      title={isMr ? 'नमस्कार, शेतकरी' : 'Hello, Farmer'}
+      title={`${isMr ? 'नमस्कार' : 'Hello'}, ${farmerName || (isMr ? 'शेतकरी' : 'Farmer')}`}
       subtitle={currentSeasonLabel(isMr)}
       showBack={false}
       headerRight={

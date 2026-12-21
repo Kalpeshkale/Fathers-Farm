@@ -20,7 +20,7 @@ export function AppHeader({
   showBack,
   onBack,
 }: AppHeaderProps) {
-  const { lang, toggleLang } = useFarm();
+  const { lang, toggleLang, farmerName } = useFarm();
 
   const isDashboard = !title && !showBack;
 
@@ -37,7 +37,7 @@ export function AppHeader({
           <Text style={styles.greetingText}>
             {lang === 'mr' ? 'नमस्कार, ' : 'Hello, '}
             <Text style={styles.greetingName}>
-              {lang === 'mr' ? 'शेतकरी' : 'Farmer'}
+              {farmerName || (lang === 'mr' ? 'शेतकरी' : 'Farmer')}
             </Text>
           </Text>
           <View style={styles.locationRow}>

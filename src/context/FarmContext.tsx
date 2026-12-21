@@ -219,6 +219,8 @@ interface FarmContextValue {
   syncErrors: SyncError[];
   session: Session | null;
   authReady: boolean;
+  /** Signed-in farmer's name from profile/metadata, empty if unknown. */
+  farmerName: string;
 
   addFarm: (data: Omit<FarmPlot, 'id' | 'created_at' | 'is_active'>) => Promise<void>;
   updateFarm: (id: string, data: Partial<Omit<FarmPlot, 'id' | 'created_at'>>) => Promise<void>;
@@ -296,6 +298,7 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [syncErrors, setSyncErrors] = useState<SyncError[]>([]);
   const [session, setSession] = useState<Session | null>(null);
+  const [farmerName, setFarmerName] = useState<string>('');
   const [authReady, setAuthReady] = useState<boolean>(!supabase);
   const initialLoadRef = useRef<Promise<void> | null>(null);
 
@@ -452,7 +455,12 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
     const handleSession = async (nextSession: Session | null) => {
       setSession(nextSession);
       const uid = nextSession?.user?.id;
-      if (!uid) return;
+      if (!uid) {
+        setFarmerName('');
+        return;
+      }
+      const metaName = nextSession.user.user_metadata?.full_name;
+      setFarmerName(typeof metaName === 'string' ? metaName.trim() : '');
 
       // Local records belong to one farmer. If a different farmer signs
       // in on this phone, clear the previous farmer's local data and
@@ -496,6 +504,14 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
           { onConflict: 'id', ignoreDuplicates: true }
         );
         if (profileError) console.warn('Profile ensure failed:', profileError.message);
+        // Prefer the saved profile name (covers older accounts whose
+        // auth metadata has no name).
+        const { data: profile } = await supabase!
+          .from('profiles')
+          .select('full_name')
+          .eq('id', uid)
+          .maybeSingle();
+        if (profile?.full_name?.trim()) setFarmerName(profile.full_name.trim());
       } catch (err) {
         console.warn('Profile ensure failed:', err);
       }
@@ -1089,6 +1105,7 @@ export function FarmProvider({ children }: { children: React.ReactNode }) {
         syncErrors,
         session,
         authReady,
+        farmerName,
         addFarm,
         updateFarm,
         deleteFarm,
