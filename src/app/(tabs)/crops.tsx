@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   confirmDelete,
   cropCycleLabel,
@@ -16,7 +17,7 @@ import {
   ToggleCard,
 } from '../../components/FormControls';
 import { ScreenShell } from '../../components/ScreenShell';
-import { currentSeason, MAHARASHTRA_CROPS, seasonLabel } from '../../constants/operations';
+import { cropsForSeason, currentSeason, seasonLabel, seasonYear } from '../../constants/operations';
 import { COLORS, RADII } from '../../constants/theme';
 import { getTodayIso, useFarm } from '../../context/FarmContext';
 import { CropCycle, SeasonType } from '../../types/farm';
@@ -39,26 +40,47 @@ export default function CropsSowingScreen() {
     params.mode === 'cycle' ? 'cycle' : 'sowing'
   );
 
-  // ---- Crop cycle form ----
+  // ---- Crop cycle form (compact: farm -> season -> crops with area) ----
   const [editingCycleId, setEditingCycleId] = useState<string | null>(null);
   const [cycleFarmId, setCycleFarmId] = useState('');
-  const [cycleCrop, setCycleCrop] = useState(MAHARASHTRA_CROPS[0].mr);
-  const [customCrop, setCustomCrop] = useState('');
   const [cycleSeason, setCycleSeason] = useState<SeasonType>(currentSeason());
-  const [cycleYearText, setCycleYearText] = useState(String(new Date().getFullYear()));
+  const [cycleYearText, setCycleYearText] = useState(
+    String(seasonYear(currentSeason()))
+  );
   const [sowingDate, setSowingDate] = useState(getTodayIso());
-  const [cycleAreaText, setCycleAreaText] = useState('');
   const [cycleStatus, setCycleStatus] = useState<'active' | 'completed'>('active');
+  // Selected crops for this farm/season: crop name (mr) -> area text.
+  // One farm can have 2+ crops in a season, each with its own area.
+  const [selectedCrops, setSelectedCrops] = useState<Record<string, string>>({});
+  const [dropdown, setDropdown] = useState<'farm' | 'season' | null>(null);
+
+  const selectedFarm = farms.find((f) => f.id === cycleFarmId) ?? farms[0];
+  const farmArea = Number(selectedFarm?.area_acres) || 0;
+  const cycleYear = parseInt(cycleYearText, 10) || 0;
+  const seasonCrops = cropsForSeason(cycleSeason);
+  // Area already used on this farm in this season/year by saved cycles
+  // (excluding the one being edited).
+  const usedArea = cropCycles
+    .filter(
+      (c) =>
+        c.farm_id === selectedFarm?.id &&
+        c.season === cycleSeason &&
+        c.year === cycleYear &&
+        c.id !== editingCycleId
+    )
+    .reduce((sum, c) => sum + (Number(c.area_acres) || 0), 0);
+  const remainingArea = Math.max(0, farmArea - usedArea);
+  const selectedTotal = Object.values(selectedCrops).reduce(
+    (sum, v) => sum + (parseFloat(v) || 0),
+    0
+  );
 
   const resetCycleForm = () => {
     setEditingCycleId(null);
-    setCycleFarmId('');
-    setCycleCrop(MAHARASHTRA_CROPS[0].mr);
-    setCustomCrop('');
+    setSelectedCrops({});
     setCycleSeason(currentSeason());
-    setCycleYearText(String(new Date().getFullYear()));
+    setCycleYearText(String(seasonYear(currentSeason())));
     setSowingDate(getTodayIso());
-    setCycleAreaText('');
     setCycleStatus('active');
   };
 
@@ -66,19 +88,36 @@ export default function CropsSowingScreen() {
     setMode('cycle');
     setEditingCycleId(cycle.id);
     setCycleFarmId(cycle.farm_id);
-    const known = MAHARASHTRA_CROPS.some((c) => c.mr === cycle.crop_name);
-    setCycleCrop(known ? cycle.crop_name : '__custom__');
-    setCustomCrop(known ? '' : cycle.crop_name);
     setCycleSeason(cycle.season);
     setCycleYearText(String(cycle.year));
     setSowingDate(cycle.sowing_date ?? '');
-    setCycleAreaText(cycle.area_acres ? String(cycle.area_acres) : '');
     setCycleStatus(cycle.status);
+    setSelectedCrops({
+      [cycle.crop_name]: cycle.area_acres ? String(cycle.area_acres) : '',
+    });
+  };
+
+  const changeSeason = (season: SeasonType) => {
+    setCycleSeason(season);
+    setCycleYearText(String(seasonYear(season)));
+    // Keep only crops that belong to the new season.
+    const allowed = new Set(cropsForSeason(season).map((c) => c.mr));
+    setSelectedCrops((prev) =>
+      Object.fromEntries(Object.entries(prev).filter(([name]) => allowed.has(name)))
+    );
+  };
+
+  const toggleCrop = (cropMr: string) => {
+    setSelectedCrops((prev) => {
+      const next = { ...prev };
+      if (cropMr in next) delete next[cropMr];
+      else next[cropMr] = '';
+      return next;
+    });
   };
 
   const handleSaveCycle = async () => {
-    const farmId = cycleFarmId || farms[0]?.id || '';
-    if (!farmId) {
+    if (!selectedFarm) {
       showValidation(
         isMr,
         'आधी शेत जोडा, मग पीक हंगाम तयार करा.',
@@ -86,14 +125,31 @@ export default function CropsSowingScreen() {
       );
       return;
     }
-    const cropName = cycleCrop === '__custom__' ? customCrop.trim() : cycleCrop;
-    if (!cropName) {
-      showValidation(isMr, 'पिकाचे नाव टाका.', 'Enter the crop name.');
+    const entries = Object.entries(selectedCrops);
+    if (entries.length === 0) {
+      showValidation(isMr, 'किमान एक पीक निवडा.', 'Select at least one crop.');
       return;
     }
-    const year = parseInt(cycleYearText, 10) || 0;
-    if (year < 2000 || year > 2100) {
+    if (cycleYear < 2000 || cycleYear > 2100) {
       showValidation(isMr, 'बरोबर वर्ष टाका. उदा. 2026', 'Enter a valid year, e.g. 2026.');
+      return;
+    }
+    for (const [cropName, areaText] of entries) {
+      if (!(parseFloat(areaText) > 0)) {
+        showValidation(
+          isMr,
+          `${cropName} साठी क्षेत्र (एकर) टाका.`,
+          `Enter area (acres) for ${cropName}.`
+        );
+        return;
+      }
+    }
+    if (farmArea > 0 && selectedTotal > remainingArea + 0.001) {
+      showValidation(
+        isMr,
+        `शिल्लक क्षेत्र फक्त ${remainingArea} एकर आहे. निवडलेले एकूण ${selectedTotal} एकर झाले.`,
+        `Only ${remainingArea} acres remaining on this farm. Selected total is ${selectedTotal} acres.`
+      );
       return;
     }
     if (sowingDate.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(sowingDate.trim())) {
@@ -104,31 +160,38 @@ export default function CropsSowingScreen() {
       );
       return;
     }
-    const area = parseFloat(cycleAreaText) || 0;
-    if (cycleAreaText.trim() && area <= 0) {
-      showValidation(isMr, 'क्षेत्र 0 पेक्षा जास्त टाका.', 'Area must be more than 0.');
-      return;
-    }
-    const data = {
-      farm_id: farmId,
-      crop_name: cropName,
-      season: cycleSeason,
-      year,
-      sowing_date: sowingDate.trim() || undefined,
-      area_acres: area > 0 ? area : undefined,
-      status: cycleStatus,
-    };
+
     if (editingCycleId) {
-      await updateCropCycle(editingCycleId, data);
+      const [cropName, areaText] = entries[0];
+      await updateCropCycle(editingCycleId, {
+        farm_id: selectedFarm.id,
+        crop_name: cropName,
+        season: cycleSeason,
+        year: cycleYear,
+        sowing_date: sowingDate.trim() || undefined,
+        area_acres: parseFloat(areaText),
+        status: cycleStatus,
+      });
     } else {
-      await addCropCycle(data);
+      // One crop cycle per selected crop on this farm.
+      for (const [cropName, areaText] of entries) {
+        await addCropCycle({
+          farm_id: selectedFarm.id,
+          crop_name: cropName,
+          season: cycleSeason,
+          year: cycleYear,
+          sowing_date: sowingDate.trim() || undefined,
+          area_acres: parseFloat(areaText),
+          status: 'active',
+        });
+      }
     }
     resetCycleForm();
     Alert.alert(
       isMr ? 'सेव्ह झाले' : 'Saved',
       isMr
-        ? `${cropName} पीक हंगाम सेव्ह झाला.`
-        : `${cropName} crop cycle saved.`
+        ? `${selectedFarm.name} मध्ये ${entries.map(([n]) => n).join(', ')} सेव्ह झाले.`
+        : `${entries.map(([n]) => n).join(', ')} saved for ${selectedFarm.name}.`
     );
   };
 
@@ -249,7 +312,8 @@ export default function CropsSowingScreen() {
 
       {mode === 'cycle' ? (
         <>
-          <SectionLabel>{isMr ? 'शेत निवडा' : 'Select Farm'}</SectionLabel>
+          {/* Step 1: farm (dropdown only when more than one farm) */}
+          <SectionLabel>{isMr ? '१. शेत' : '1. Farm'}</SectionLabel>
           {farms.length === 0 ? (
             <Text style={styles.hintText}>
               {isMr
@@ -257,56 +321,100 @@ export default function CropsSowingScreen() {
                 : 'No farm added yet. Add a farm in Farms first.'}
             </Text>
           ) : (
-            <PillGroup
-              options={farms.map((f) => ({ value: f.id, label: f.name }))}
-              selected={cycleFarmId || farms[0].id}
-              onSelect={setCycleFarmId}
-            />
+            <>
+              <TouchableOpacity
+                style={styles.dropdownField}
+                activeOpacity={0.8}
+                disabled={farms.length === 1}
+                onPress={() => setDropdown('farm')}
+              >
+                <Text style={styles.dropdownText}>
+                  {selectedFarm?.name}
+                  {farmArea > 0 ? `  •  ${farmArea} ${isMr ? 'एकर' : 'acres'}` : ''}
+                </Text>
+                {farms.length > 1 ? (
+                  <Ionicons name="chevron-down" size={20} color={COLORS.textSecondary} />
+                ) : null}
+              </TouchableOpacity>
+              {farmArea > 0 ? (
+                <Text style={styles.areaLine}>
+                  {isMr
+                    ? `वापरले ${usedArea} एकर  •  शिल्लक ${remainingArea} एकर`
+                    : `Used ${usedArea} acres  •  Remaining ${remainingArea} acres`}
+                </Text>
+              ) : null}
+            </>
           )}
 
-          <SectionLabel>{isMr ? 'पीक' : 'Crop'}</SectionLabel>
-          <PillGroup
-            options={[
-              ...MAHARASHTRA_CROPS.map((c) => ({
-                value: c.mr,
-                label: isMr ? c.mr : c.en,
-              })),
-              { value: '__custom__', label: isMr ? '+ इतर' : '+ Other' },
-            ]}
-            selected={cycleCrop}
-            onSelect={setCycleCrop}
-          />
-          {cycleCrop === '__custom__' ? (
-            <View style={{ marginTop: 10 }}>
+          {/* Step 2: season (current by default, dropdown to change) + year */}
+          <SectionLabel>{isMr ? '२. हंगाम' : '2. Season'}</SectionLabel>
+          <View style={styles.rowGap}>
+            <TouchableOpacity
+              style={[styles.dropdownField, { flex: 2 }]}
+              activeOpacity={0.8}
+              onPress={() => setDropdown('season')}
+            >
+              <Text style={styles.dropdownText}>{seasonLabel(cycleSeason, isMr)}</Text>
+              <Ionicons name="chevron-down" size={20} color={COLORS.textSecondary} />
+            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
               <InputBox
-                value={customCrop}
-                onChangeText={setCustomCrop}
-                placeholder={isMr ? 'पिकाचे नाव' : 'Crop name'}
+                value={cycleYearText}
+                onChangeText={setCycleYearText}
+                keyboardType="numeric"
+                placeholder={isMr ? 'वर्ष' : 'Year'}
               />
             </View>
-          ) : null}
-
-          <SectionLabel>{isMr ? 'हंगाम' : 'Season'}</SectionLabel>
-          <PillGroup
-            options={[
-              { value: 'kharif', label: seasonLabel('kharif', isMr) },
-              { value: 'rabi', label: seasonLabel('rabi', isMr) },
-              { value: 'summer', label: seasonLabel('summer', isMr) },
-            ]}
-            selected={cycleSeason}
-            onSelect={setCycleSeason}
-          />
-
-          <View style={styles.rowGap}>
-            <View style={{ flex: 1 }}>
-              <SectionLabel>{isMr ? 'वर्ष' : 'Year'}</SectionLabel>
-              <InputBox value={cycleYearText} onChangeText={setCycleYearText} keyboardType="numeric" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <SectionLabel>{isMr ? 'क्षेत्र (एकर)' : 'Area (acres)'}</SectionLabel>
-              <InputBox value={cycleAreaText} onChangeText={setCycleAreaText} keyboardType="decimal-pad" />
-            </View>
           </View>
+
+          {/* Step 3: crops of this season, tick + area each (2+ allowed) */}
+          <SectionLabel>
+            {isMr ? '३. पिके निवडा व क्षेत्र टाका' : '3. Select crops & area'}
+          </SectionLabel>
+          {seasonCrops.map((crop) => {
+            const selected = crop.mr in selectedCrops;
+            return (
+              <View key={crop.code} style={[styles.cropRow, selected && styles.cropRowActive]}>
+                <TouchableOpacity
+                  style={styles.cropCheckWrap}
+                  activeOpacity={0.8}
+                  onPress={() => toggleCrop(crop.mr)}
+                >
+                  <View style={[styles.checkBox, selected && styles.checkBoxActive]}>
+                    {selected ? (
+                      <Ionicons name="checkmark" size={16} color={COLORS.white} />
+                    ) : null}
+                  </View>
+                  <Text style={styles.cropName}>{isMr ? crop.mr : crop.en}</Text>
+                </TouchableOpacity>
+                {selected ? (
+                  <View style={styles.cropAreaBox}>
+                    <InputBox
+                      value={selectedCrops[crop.mr]}
+                      onChangeText={(v) =>
+                        setSelectedCrops((prev) => ({ ...prev, [crop.mr]: v }))
+                      }
+                      placeholder="0"
+                      suffix={isMr ? 'एकर' : 'acres'}
+                      keyboardType="decimal-pad"
+                    />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+          {Object.keys(selectedCrops).length > 0 ? (
+            <Text style={styles.areaLine}>
+              {isMr
+                ? `निवडलेले एकूण: ${selectedTotal} एकर`
+                : `Selected total: ${selectedTotal} acres`}
+              {farmArea > 0 && selectedTotal > remainingArea
+                ? isMr
+                  ? '  •  शिल्लक क्षेत्रापेक्षा जास्त!'
+                  : '  •  More than remaining area!'
+                : ''}
+            </Text>
+          ) : null}
 
           <DateField
             label={isMr ? 'पेरणी तारीख' : 'Sowing Date'}
@@ -316,58 +424,130 @@ export default function CropsSowingScreen() {
             isMr={isMr}
           />
 
-          <SectionLabel>{isMr ? 'स्थिती' : 'Status'}</SectionLabel>
-          <PillGroup
-            options={[
-              { value: 'active', label: isMr ? 'चालू' : 'Active' },
-              { value: 'completed', label: isMr ? 'पूर्ण' : 'Completed' },
-            ]}
-            selected={cycleStatus}
-            onSelect={setCycleStatus}
-          />
-
           {editingCycleId ? (
-            <TouchableOpacity style={styles.cancelEditBtn} onPress={resetCycleForm}>
-              <Text style={styles.cancelEditText}>
-                {isMr ? 'बदल रद्द करा' : 'Cancel editing'}
-              </Text>
-            </TouchableOpacity>
+            <>
+              <SectionLabel>{isMr ? 'स्थिती' : 'Status'}</SectionLabel>
+              <PillGroup
+                options={[
+                  { value: 'active', label: isMr ? 'चालू' : 'Active' },
+                  { value: 'completed', label: isMr ? 'पूर्ण' : 'Completed' },
+                ]}
+                selected={cycleStatus}
+                onSelect={setCycleStatus}
+              />
+              <TouchableOpacity style={styles.cancelEditBtn} onPress={resetCycleForm}>
+                <Text style={styles.cancelEditText}>
+                  {isMr ? 'बदल रद्द करा' : 'Cancel editing'}
+                </Text>
+              </TouchableOpacity>
+            </>
           ) : null}
 
+          {/* Saved cycles for this farm + season + year only */}
           <SectionLabel>
-            {isMr ? `माझे पीक हंगाम (${cropCycles.length})` : `My Crop Cycles (${cropCycles.length})`}
+            {isMr
+              ? `${selectedFarm?.name ?? ''} • ${seasonLabel(cycleSeason, true)} ${cycleYear} पिके`
+              : `${selectedFarm?.name ?? ''} • ${seasonLabel(cycleSeason, false)} ${cycleYear} crops`}
           </SectionLabel>
-          {cropCycles.length === 0 ? (
+          {cropCycles.filter(
+            (c) =>
+              c.farm_id === selectedFarm?.id &&
+              c.season === cycleSeason &&
+              c.year === cycleYear
+          ).length === 0 ? (
             <Text style={styles.hintText}>
               {isMr
-                ? 'अद्याप पीक हंगाम नाही. वरील माहिती भरून पहिला हंगाम तयार करा.'
-                : 'No crop cycles yet. Fill the form above to create the first one.'}
+                ? 'या हंगामात अद्याप पीक नाही. वरून निवडून सेव्ह करा.'
+                : 'No crops in this season yet. Select above and save.'}
             </Text>
           ) : (
-            cropCycles.map((cycle) => (
-              <View key={cycle.id} style={styles.listCard}>
-                <Text style={styles.listTitle}>{cropCycleLabel(cycle, farms, isMr)}</Text>
-                <Text style={styles.listSub}>
-                  {cycle.sowing_date
-                    ? `${isMr ? 'पेरणी' : 'Sown'}: ${cycle.sowing_date}  •  `
-                    : ''}
-                  {cycle.area_acres ? `${cycle.area_acres} ${isMr ? 'एकर' : 'acres'}  •  ` : ''}
-                  {cycle.status === 'active'
-                    ? isMr ? 'चालू' : 'Active'
-                    : isMr ? 'पूर्ण' : 'Completed'}
-                </Text>
-                <RecordActions
-                  isMr={isMr}
-                  onEdit={() => startEditCycle(cycle)}
-                  onDelete={() =>
-                    confirmDelete(isMr, cropCycleLabel(cycle, farms, isMr), () =>
-                      deleteCropCycle(cycle.id)
-                    )
-                  }
-                />
-              </View>
-            ))
+            cropCycles
+              .filter(
+                (c) =>
+                  c.farm_id === selectedFarm?.id &&
+                  c.season === cycleSeason &&
+                  c.year === cycleYear
+              )
+              .map((cycle) => (
+                <View key={cycle.id} style={styles.listCard}>
+                  <Text style={styles.listTitle}>{cropCycleLabel(cycle, farms, isMr)}</Text>
+                  <Text style={styles.listSub}>
+                    {cycle.area_acres ? `${cycle.area_acres} ${isMr ? 'एकर' : 'acres'}  •  ` : ''}
+                    {cycle.sowing_date
+                      ? `${isMr ? 'पेरणी' : 'Sown'}: ${cycle.sowing_date}  •  `
+                      : ''}
+                    {cycle.status === 'active'
+                      ? isMr ? 'चालू' : 'Active'
+                      : isMr ? 'पूर्ण' : 'Completed'}
+                  </Text>
+                  <RecordActions
+                    isMr={isMr}
+                    onEdit={() => startEditCycle(cycle)}
+                    onDelete={() =>
+                      confirmDelete(isMr, cropCycleLabel(cycle, farms, isMr), () =>
+                        deleteCropCycle(cycle.id)
+                      )
+                    }
+                  />
+                </View>
+              ))
           )}
+
+          {/* Farm / season dropdown */}
+          <Modal
+            visible={dropdown !== null}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setDropdown(null)}
+          >
+            <TouchableOpacity
+              style={styles.modalBackdrop}
+              activeOpacity={1}
+              onPress={() => setDropdown(null)}
+            >
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>
+                  {dropdown === 'farm'
+                    ? isMr ? 'शेत निवडा' : 'Select Farm'
+                    : isMr ? 'हंगाम निवडा' : 'Select Season'}
+                </Text>
+                {(dropdown === 'farm'
+                  ? farms.map((f) => ({
+                      value: f.id,
+                      label: `${f.name}${Number(f.area_acres) ? `  •  ${f.area_acres} ${isMr ? 'एकर' : 'acres'}` : ''}`,
+                    }))
+                  : (['kharif', 'rabi', 'summer'] as SeasonType[]).map((s) => ({
+                      value: s,
+                      label: seasonLabel(s, isMr),
+                    }))
+                ).map((opt) => {
+                  const active =
+                    dropdown === 'farm'
+                      ? opt.value === selectedFarm?.id
+                      : opt.value === cycleSeason;
+                  return (
+                    <TouchableOpacity
+                      key={opt.value}
+                      style={[styles.modalOption, active && styles.modalOptionActive]}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        if (dropdown === 'farm') setCycleFarmId(opt.value);
+                        else changeSeason(opt.value as SeasonType);
+                        setDropdown(null);
+                      }}
+                    >
+                      <Text style={[styles.modalOptionText, active && styles.modalOptionTextActive]}>
+                        {opt.label}
+                      </Text>
+                      {active ? (
+                        <Ionicons name="checkmark" size={20} color={COLORS.green} />
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </TouchableOpacity>
+          </Modal>
         </>
       ) : (
         <>
@@ -516,6 +696,110 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textSecondary,
     marginTop: 4,
+  },
+  dropdownField: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: RADII.input,
+    paddingHorizontal: 14,
+  },
+  dropdownText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  areaLine: {
+    marginTop: 6,
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  cropRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: RADII.input,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+    minHeight: 56,
+  },
+  cropRowActive: {
+    borderColor: COLORS.green,
+    backgroundColor: COLORS.greenTint,
+  },
+  cropCheckWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    paddingVertical: 6,
+  },
+  checkBox: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+  },
+  checkBoxActive: {
+    backgroundColor: COLORS.green,
+    borderColor: COLORS.green,
+  },
+  cropName: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  cropAreaBox: {
+    width: 130,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  modalCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.card,
+    padding: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.text,
+    marginBottom: 10,
+  },
+  modalOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 52,
+    borderRadius: RADII.input,
+    paddingHorizontal: 14,
+    marginBottom: 6,
+  },
+  modalOptionActive: {
+    backgroundColor: COLORS.greenTint,
+  },
+  modalOptionText: {
+    fontSize: 17,
+    color: COLORS.text,
+  },
+  modalOptionTextActive: {
+    fontWeight: '800',
+    color: COLORS.green,
   },
   cancelEditBtn: {
     marginTop: 14,

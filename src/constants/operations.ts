@@ -13,19 +13,33 @@ export const MAHARASHTRA_OPERATIONS: FarmingOperation[] = [
   { code: 'transport', name_mr: 'वाहतूक / हमाली', name_en: 'Transport / Loading', icon: 'car-outline' },
 ];
 
-export const MAHARASHTRA_CROPS = [
-  { code: 'soybean', mr: 'सोयाबीन', en: 'Soybean' },
-  { code: 'cotton', mr: 'कापूस', en: 'Cotton' },
-  { code: 'sugarcane', mr: 'ऊस', en: 'Sugarcane' },
-  { code: 'onion', mr: 'कांदा', en: 'Onion' },
-  { code: 'tur', mr: 'तूर', en: 'Tur (Pigeon Pea)' },
-  { code: 'gram', mr: 'हरभरा', en: 'Gram (Chana)' },
-  { code: 'wheat', mr: 'गहू', en: 'Wheat' },
-  { code: 'jowar', mr: 'ज्वारी', en: 'Jowar' },
-  { code: 'grapes', mr: 'द्राक्षे', en: 'Grapes' },
-  { code: 'pomegranate', mr: 'डाळिंब', en: 'Pomegranate' },
-  { code: 'rice', mr: 'भात', en: 'Rice (Paddy)' },
+/**
+ * Crops grown in Kalpesh's area only, with the season each is sown in.
+ * Kharif: Cotton, Soybean, Tur. Rabi: Wheat, Chana. Summer: Cotton.
+ */
+export const AREA_CROPS: {
+  code: string;
+  mr: string;
+  en: string;
+  seasons: SeasonType[];
+}[] = [
+  { code: 'cotton', mr: 'कापूस', en: 'Cotton', seasons: ['kharif', 'summer'] },
+  { code: 'soybean', mr: 'सोयाबीन', en: 'Soybean', seasons: ['kharif'] },
+  { code: 'tur', mr: 'तूर', en: 'Tur', seasons: ['kharif'] },
+  { code: 'wheat', mr: 'गहू', en: 'Wheat', seasons: ['rabi'] },
+  { code: 'chana', mr: 'हरभरा', en: 'Chana', seasons: ['rabi'] },
 ];
+
+export function cropsForSeason(season: SeasonType) {
+  return AREA_CROPS.filter((c) => c.seasons.includes(season));
+}
+
+/** Season year: Rabi sown Nov/Dec belongs to that year, Jan-Mar to last year. */
+export function seasonYear(season: SeasonType, date: Date = new Date()): number {
+  return season === 'rabi' && date.getMonth() <= 2
+    ? date.getFullYear() - 1
+    : date.getFullYear();
+}
 
 
 // --- Season / financial-year helpers (computed, never hard-coded) ---
